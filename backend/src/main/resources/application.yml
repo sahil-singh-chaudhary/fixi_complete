@@ -10,9 +10,9 @@ spring:
     # zeroDateTimeBehavior: legacy '0000-00-00' values become null under NO_ZERO_DATE
     # serverTimezone=UTC keeps Instant↔TIMESTAMP stable (avoid forceConnectionTimeZoneToSession
     # unless MySQL time zone tables are loaded for Asia/Kolkata).
-    url: jdbc:mysql://localhost:3306/fixi?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&zeroDateTimeBehavior=CONVERT_TO_NULL
+    url: jdbc:mysql://altaria.proxy.rlwy.net:16977/railway?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&zeroDateTimeBehavior=CONVERT_TO_NULL
     username: root
-    password: admin
+    password: fDzGSJBVIRVkZeLXutnpOAclpsUazkUA
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
