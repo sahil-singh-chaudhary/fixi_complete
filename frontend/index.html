@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FIXI – Find. Connect. Fix.</title>
+  <meta name="description" content="FIXI helps you find nearby verified repair professionals, enquire with optional voice or photos, and buy materials.">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="chrome-header"></div>
+  <main id="main">
+    <section class="hero" aria-label="FIXI introduction">
+      <div class="hero-inner">
+        <p class="hero-brand">FIXI</p>
+        <h1 data-i18n="hero_title">Nearby repair pros you can trust</h1>
+        <p data-i18n="hero_sub">Browse verified local professionals, compare options, enquire with optional voice or photos, and track every step.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#categories" data-i18n="cta_browse">Browse categories</a>
+          <a class="btn btn-secondary" href="/pages/customer/browse.html" data-i18n="nav_find">Find Services</a>
+        </div>
+        <p class="help" style="color:rgba(255,255,255,.85);margin-top:1rem;max-width:36rem">Smart Finder is optional — you can always browse categories without describing a problem. Guest browsing needs no account.</p>
+      </div>
+    </section>
+
+    <section class="section" id="categories">
+      <div class="container">
+        <h2 class="section-title reveal" data-i18n="cats_title">Popular categories</h2>
+        <p class="section-lead">Pick a service type you recognise — no need to remember provider names.</p>
+        <div class="legend-row" id="home-legend"></div>
+        <div id="home-recent"></div>
+        <div class="grid-cats" id="category-grid" aria-live="polite">
+          <div class="skeleton skeleton-card" aria-hidden="true"></div>
+          <div class="skeleton skeleton-card" aria-hidden="true"></div>
+          <div class="skeleton skeleton-card" aria-hidden="true"></div>
+          <div class="skeleton skeleton-card" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="background:#fff;border-block:1px solid var(--line)">
+      <div class="container">
+        <h2 class="section-title" data-i18n="how_title">How FIXI works</h2>
+        <div class="provider-grid">
+          <div class="panel reveal"><strong>1</strong><p data-i18n="how_1"></p></div>
+          <div class="panel reveal"><strong>2</strong><p data-i18n="how_2"></p></div>
+          <div class="panel reveal"><strong>3</strong><p data-i18n="how_3"></p></div>
+          <div class="panel reveal"><strong>4</strong><p data-i18n="how_4"></p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2 class="section-title" data-i18n="innov_title">Built for clarity</h2>
+        <div class="provider-grid">
+          <article class="card-interactive">
+            <h3 data-i18n="innov_voice">Voice-to-Explain</h3>
+            <p data-i18n="innov_voice_desc"></p>
+          </article>
+          <article class="card-interactive">
+            <h3 data-i18n="innov_snap">Snap & Explain</h3>
+            <p data-i18n="innov_snap_desc"></p>
+          </article>
+          <article class="card-interactive">
+            <h3 data-i18n="innov_mart">FIXI Mart</h3>
+            <p data-i18n="innov_mart_desc"></p>
+            <a class="btn btn-ghost" href="/pages/customer/mart.html">Open Mart</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="background:linear-gradient(180deg,#fff,var(--teal-soft))">
+      <div class="container">
+        <h2 class="section-title" data-i18n="trust_title">Trust, on purpose</h2>
+        <p class="section-lead" data-i18n="trust_body"></p>
+        <div class="legend-row" style="margin-bottom:1rem">
+          <span class="trust-chip trust-verified">Verified by FIXI admin</span>
+          <span class="trust-chip trust-provider">Provider-entered</span>
+          <span class="trust-chip trust-review">Customer review</span>
+          <span class="trust-chip trust-demo">Demo payment — not charged</span>
+        </div>
+        <div class="row">
+          <a class="btn btn-primary" href="/pages/customer/browse.html" data-i18n="nav_find">Find Services</a>
+          <a class="btn btn-secondary" href="/pages/provider/register.html" data-provider-cta="home" data-i18n="nav_join">Join as Provider</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="chrome-footer"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('chrome-header').outerHTML = FixiUI.headerHtml();
+    document.getElementById('chrome-footer').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    FixiUI.setJourneyStep('service');
+    document.getElementById('home-legend').innerHTML =
+      FixiUI.trustChip('verified') + FixiUI.trustChip('provider') + FixiUI.trustChip('review');
+    document.getElementById('home-recent').innerHTML = FixiUI.recentProvidersHtml();
+
+    const icons = { wrench:'🔧', bolt:'⚡', appliance:'❄️', hammer:'🪚', paint:'🎨', phone:'📱', laptop:'💻', sparkle:'✨' };
+
+    async function loadCats() {
+      const grid = document.getElementById('category-grid');
+      try {
+        const cats = await FixiApi.get('/categories');
+        if (!cats.length) { grid.innerHTML = `<div class="empty">${FixiI18n.t('empty')}</div>`; return; }
+        grid.innerHTML = cats.map(c => `
+          <a class="cat-tile" href="/pages/customer/browse.html?categoryId=${c.id}" data-cat-id="${c.id}" data-cat-name="${FixiUI.escapeHtml(FixiI18n.catName(c))}">
+            <div class="cat-icon" aria-hidden="true">${icons[c.iconKey] || '•'}</div>
+            <strong>${FixiUI.escapeHtml(FixiI18n.catName(c))}</strong>
+          </a>`).join('');
+        grid.querySelectorAll('.cat-tile').forEach(a => {
+          a.addEventListener('click', () => {
+            FixiUI.saveJourney({
+              step: 'location',
+              categoryId: a.dataset.catId,
+              categoryName: a.dataset.catName
+            });
+            FixiUI.saveSearchContext({
+              categoryId: a.dataset.catId,
+              categoryName: a.dataset.catName,
+              step: 'location'
+            });
+          });
+        });
+      } catch (e) {
+        grid.innerHTML = `<div class="empty"><p>Categories could not load.</p><p class="error-text">${FixiUI.escapeHtml(e.message)}</p>
+          <button type="button" class="btn btn-primary" onclick="loadCats()">Try again</button></div>`;
+      }
+    }
+    loadCats();
+  </script>
+</body>
+</html>

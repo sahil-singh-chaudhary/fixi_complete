@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My account · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container" style="max-width:720px">
+    <div id="crumbs"></div>
+    <h1 class="section-title" data-i18n="account_title">My account</h1>
+    <p class="section-lead">View and update your customer profile. Changes save to your FIXI account.</p>
+    <form class="panel stack" id="form" aria-live="polite">
+      <p class="muted" data-i18n="loading">Loading…</p>
+    </form>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: FixiI18n.t('nav_home'), href: '/index.html' },
+      { label: FixiI18n.t('nav_dashboard'), href: '/pages/customer/dashboard.html' },
+      { label: FixiI18n.t('account_title') }
+    ]);
+
+    (async () => {
+      const form = document.getElementById('form');
+      try {
+        const p = await FixiApi.get('/customer/profile');
+        form.innerHTML = `
+          <div class="field"><label class="label" for="fullName">Full name</label>
+            <input class="input" id="fullName" required value="${FixiUI.escapeHtml(p.fullName || '')}"></div>
+          <div class="field"><label class="label" for="email">Email</label>
+            <input class="input" id="email" type="text" inputmode="email" autocomplete="email" required value="${FixiUI.escapeHtml(p.email || '')}">
+            <p class="help">${FixiI18n.t('account_email_help')}</p></div>
+          ${FixiUI.phoneFieldHtml({ id: 'phone', value: p.phone || '', startReadonly: true })}
+          ${FixiUI.locationFieldsHtml({
+            addressLine: p.addressLine || '',
+            city: p.city || '',
+            pinCode: p.pinCode || '',
+            latitude: p.latitude,
+            longitude: p.longitude
+          })}
+          <p class="error-text" id="err" hidden></p>
+          <div class="row" style="flex-wrap:wrap">
+            <button class="btn btn-primary" type="submit">Save account</button>
+            <a class="btn btn-ghost" href="/pages/customer/dashboard.html">Back to dashboard</a>
+          </div>`;
+        FixiUI.bindPhoneField(form);
+        FixiUI.bindLocationDetect(form);
+
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const err = document.getElementById('err');
+          err.hidden = true;
+          const btn = form.querySelector('[type=submit]');
+          FixiUI.setBusy(btn, true, 'Saving…');
+          try {
+            const emailVal = FixiUI.readValidatedEmail('email');
+            const phoneVal = FixiUI.readValidatedPhone('phone', { allowBlank: true });
+            const updated = await FixiApi.put('/customer/profile', {
+              fullName: fullName.value,
+              email: emailVal,
+              phone: phoneVal,
+              addressLine: addressLine.value,
+              city: city.value,
+              pinCode: pinCode.value,
+              latitude: FixiUI.readHiddenCoord('latitude'),
+              longitude: FixiUI.readHiddenCoord('longitude')
+            });
+            await FixiAuth.refreshMe();
+            FixiUI.syncProviderCtas();
+            FixiUI.toast(FixiI18n.t('account_saved'), 'success');
+            fullName.value = updated.fullName || '';
+            email.value = FixiUI.normalizeEmail(updated.email || '');
+            phone.value = FixiUI.normalizePhoneDigits(updated.phone || '');
+            phone.readOnly = true;
+            const editBtn = form.querySelector('[data-phone-edit]');
+            if (editBtn) editBtn.hidden = false;
+          } catch (ex) {
+            err.textContent = ex.message || 'Could not save';
+            err.hidden = false;
+            FixiUI.toast(ex.message || 'Could not save', 'error');
+          } finally {
+            FixiUI.setBusy(btn, false);
+          }
+        });
+      } catch (e) {
+        form.innerHTML = `<div class="empty"><p>${FixiUI.escapeHtml(e.message)}</p>
+          <a class="btn btn-primary" href="/pages/customer/dashboard.html">Back</a></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

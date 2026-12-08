@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Provider dashboard · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container">
+    <div id="crumbs"></div>
+    <h1 class="section-title">Provider dashboard</h1>
+    <p class="section-lead">Verification tells you what to do next. Availability changes take effect immediately.</p>
+    <div id="summary" class="provider-grid" aria-live="polite"></div>
+    <div class="row" style="margin:1rem 0;flex-wrap:wrap">
+      <a class="btn btn-secondary" href="/pages/provider/profile.html" data-i18n="nav_account">My account</a>
+      <a class="btn btn-ghost" href="/pages/provider/enquiries.html">Manage enquiries</a>
+      <a class="btn btn-ghost" href="/pages/provider/profile.html">Edit profile & availability</a>
+    </div>
+    <h2>Recent enquiries</h2>
+    <div id="list" class="stack" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([{label:FixiI18n.t('nav_home'),href:'/index.html'},{label:'Provider dashboard'}]);
+    if (!FixiAuth.requireRole(['PROVIDER'], '/pages/provider/login.html')) throw '';
+    (async () => {
+      const dash = await FixiApi.get('/provider/dashboard');
+      const p = dash.provider;
+      document.getElementById('summary').innerHTML = `
+        <div class="panel">
+          <h3>${FixiUI.escapeHtml(p.businessName)}</h3>
+          <p class="row">${FixiUI.statusChip(p.verificationStatus)}
+            ${p.verificationStatus === 'APPROVED' ? FixiUI.trustChip('verified') : ''}</p>
+          ${FixiUI.verificationNext(p.verificationStatus)}
+          <p>Open enquiries: <strong>${dash.openEnquiries}</strong> / ${dash.enquiryCount}</p>
+          <label class="label" style="display:flex;gap:.5rem;align-items:center;min-height:44px">
+            <input type="checkbox" id="avail" ${p.availableNow?'checked':''}>
+            <span data-i18n="available_only">Available now</span>
+          </label>
+          <p class="help" id="avail-help" aria-live="polite"></p>
+        </div>
+        <div class="panel"><h3>Trust signals</h3>
+          <p>${p.averageRating != null ? p.averageRating.toFixed(1) : '—'}★ from ${p.reviewCount||0} ${FixiI18n.t('trust_review')}</p>
+          <p class="help">${FixiI18n.t('price_review_help')}</p>
+        </div>`;
+      const help = document.getElementById('avail-help');
+      help.textContent = p.availableNow ? FixiI18n.t('avail_on') : FixiI18n.t('avail_off');
+      document.getElementById('avail').addEventListener('change', async (e) => {
+        const on = e.target.checked;
+        e.target.disabled = true;
+        try {
+          await FixiApi.put('/provider/profile', { availableNow: on });
+          help.textContent = on ? FixiI18n.t('avail_on') : FixiI18n.t('avail_off');
+          FixiUI.toast(on ? FixiI18n.t('avail_on') : FixiI18n.t('avail_off'), 'success');
+        } catch (ex) {
+          e.target.checked = !on;
+          FixiUI.toast(ex.message, 'error');
+        } finally {
+          e.target.disabled = false;
+        }
+      });
+      const me = FixiAuth.user();
+      const rows = (await FixiApi.get('/enquiries/mine')).filter(e => {
+        if (e.customerUserId != null && e.providerUserId != null
+            && Number(e.customerUserId) === Number(e.providerUserId)) return false;
+        if (me && e.customerUserId != null && Number(e.customerUserId) === Number(me.userId)) return false;
+        return true;
+      });
+      document.getElementById('list').innerHTML = rows.slice(0,8).length ? rows.slice(0,8).map(e => `
+        <article class="panel row" style="justify-content:space-between;flex-wrap:wrap;gap:.75rem">
+          <div><strong>${FixiUI.escapeHtml(e.title)}</strong><p class="muted">${FixiUI.escapeHtml(e.customerName)}</p></div>
+          <div class="row">${FixiUI.statusChip(e.status)}<a class="btn btn-primary" href="/pages/provider/enquiry-detail.html?id=${e.id}">Open</a></div>
+        </article>`).join('') : FixiUI.emptyState({
+          title: FixiI18n.t('empty'),
+          help: 'When customers enquire, they appear here.',
+          actionLabel: 'Edit profile',
+          actionHref: '/pages/provider/profile.html'
+        });
+    })().catch(e => FixiUI.toast(e.message, 'error'));
+  </script>
+</body>
+</html>

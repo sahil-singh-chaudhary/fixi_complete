@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orders · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container">
+    <div id="crumbs"></div>
+    <h1 class="section-title">Order history</h1>
+    <p class="section-lead">Demo Mart orders only — payment labels stay visible so status never looks like a real charge.</p>
+    <div id="list" class="stack" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      {label:'Home', href:'/index.html'},
+      {label:'Dashboard', href:'/pages/customer/dashboard.html'},
+      {label:'Orders'}
+    ]);
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+    const list = document.getElementById('list');
+    list.innerHTML = FixiUI.skeletonCards(2);
+    FixiApi.get('/orders').then(orders => {
+      list.innerHTML = orders.length ? orders.map(o => `
+        <article class="panel">
+          <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:.5rem">
+            <strong>${FixiUI.escapeHtml(o.orderNumber)}</strong>
+            <span class="trust-chip trust-demo">${FixiUI.escapeHtml(o.paymentLabel || 'Demo payment — not charged')}</span>
+          </div>
+          <p class="row" style="margin-top:.5rem">${FixiUI.money(o.totalAmount)} · ${FixiUI.statusChip(o.status)}</p>
+          <ul>${(o.items||[]).map(i => `<li>${FixiUI.escapeHtml(i.nameEn)} × ${i.quantity}</li>`).join('')}</ul>
+        </article>`).join('') : `<div class="empty">
+          <p>No orders yet.</p>
+          <a class="btn btn-primary" href="/pages/customer/mart.html">Browse FIXI Mart</a>
+        </div>`;
+    }).catch(e => {
+      list.innerHTML = `<div class="empty"><p>${FixiUI.escapeHtml(e.message)}</p></div>`;
+      FixiUI.toast(e.message, 'error');
+    });
+  </script>
+</body>
+</html>

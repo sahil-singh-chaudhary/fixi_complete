@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send enquiry · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container" style="max-width:760px">
+    <div id="crumbs"></div>
+    <h1 class="section-title" data-i18n="enquiry_title">Send enquiry</h1>
+    <p class="section-lead" data-i18n="enquiry_lead">Describe the issue in writing first. Voice and photos stay optional.</p>
+    <form class="panel stack" id="form" novalidate>
+      <p class="form-section-title" data-i18n="required_details">Required details</p>
+      <div class="field"><label class="label" for="title" data-i18n="short_title">Short title</label><input class="input" id="title" required maxlength="160" aria-describedby="title-help"><p class="help" id="title-help">Example: “Kitchen tap drip”</p></div>
+      <div class="field"><label class="label" for="description" data-i18n="details">Details</label><textarea class="textarea" id="description" required aria-describedby="desc-help"></textarea><p class="help" id="desc-help">What happens, when it started, anything already tried.</p></div>
+
+      <p class="form-section-title" data-i18n="optional_context">Optional context</p>
+      <div class="field"><label class="label" for="preferredTimeNote" data-i18n="preferred_time">Preferred time</label><input class="input" id="preferredTimeNote" placeholder="e.g. Weekday evenings"></div>
+      <div class="field"><label class="label" for="locationNote" data-i18n="location_note">Location note</label><input class="input" id="locationNote" placeholder="Landmark or flat number"></div>
+      <div class="field"><label class="label" for="categoryId" data-i18n="category">Category</label><select class="select" id="categoryId"><option value="">—</option></select></div>
+
+      <details class="recorder-box touch-safe">
+        <summary data-i18n="voice_optional">Voice-to-Explain (optional)</summary>
+        <p class="help">Microphone starts only when you press Record. Cancel anytime.</p>
+        <div class="row">
+          <button type="button" class="btn btn-ghost" id="rec-start">Record</button>
+          <button type="button" class="btn btn-secondary" id="rec-stop" disabled>Stop</button>
+          <button type="button" class="btn btn-ghost" id="rec-clear" disabled>Discard</button>
+          <span id="rec-status" class="status-chip" aria-live="polite">Idle</span>
+        </div>
+        <div class="progress-bar" aria-hidden="true"><span id="wave"></span></div>
+        <audio id="rec-preview" controls class="help" style="width:100%;margin-top:.75rem"></audio>
+      </details>
+
+      <details class="snap-box touch-safe" style="margin-top:.75rem">
+        <summary data-i18n="snap_optional">Snap & Explain (optional)</summary>
+        <p class="help">Camera/files open only on your action.</p>
+        <input type="file" id="photos" accept="image/*" multiple capture="environment">
+        <div id="photo-preview" class="row" style="margin-top:.5rem"></div>
+      </details>
+
+      <p class="error-text" id="err" hidden role="alert"></p>
+      <div class="row">
+        <button class="btn btn-primary" type="submit" id="submit-btn" data-i18n="submit_enquiry">Submit enquiry</button>
+        <a class="btn btn-ghost" id="cancel-link" href="/pages/customer/browse.html" data-i18n="cancel">Cancel</a>
+      </div>
+    </form>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+    const providerId = Number(FixiUI.params().get('providerId'));
+    if (!providerId) location.href = '/pages/customer/browse.html';
+    FixiUI.saveJourney({ providerId, step: 'contact' });
+    // Block self-service enquiry (same login owns this provider listing).
+    FixiApi.get('/providers/' + providerId).then(p => {
+      const me = FixiAuth.user();
+      if (me && p.ownerUserId != null && Number(p.ownerUserId) === Number(me.userId)) {
+        FixiUI.toast('You cannot enquire about your own listing', 'warning');
+        location.href = '/pages/customer/dashboard.html';
+      }
+    }).catch(() => {});
+    FixiUI.renderJourneyBar('contact');
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: FixiI18n.t('nav_home'), href: '/index.html' },
+      { label: FixiI18n.t('provider'), href: '/pages/customer/provider.html?id=' + providerId },
+      { label: FixiI18n.t('enquiry_title') }
+    ]);
+    document.getElementById('cancel-link').href = '/pages/customer/provider.html?id=' + providerId;
+
+    let mediaRecorder = null, chunks = [], audioBlob = null, startedAt = 0, waveTimer = null;
+    let photoFiles = [];
+    let submitting = false;
+
+    // Restore draft if previous upload failed
+    const draft = FixiUI.loadEnquiryDraft(providerId);
+    if (draft) {
+      title.value = draft.title || '';
+      description.value = draft.description || '';
+      preferredTimeNote.value = draft.preferredTimeNote || '';
+      locationNote.value = draft.locationNote || '';
+      FixiUI.toast(FixiI18n.t('draft_restored'), 'info');
+    }
+
+    // Prefill category from journey
+    const journey = FixiUI.loadJourney();
+    FixiApi.get('/categories').then(cats => {
+      cats.forEach(c => {
+        const o = document.createElement('option');
+        o.value = c.id; o.textContent = FixiI18n.catName(c);
+        if (draft?.categoryId ? String(draft.categoryId) === String(c.id) : String(journey.categoryId) === String(c.id)) o.selected = true;
+        categoryId.appendChild(o);
+      });
+    });
+
+    function persistDraft() {
+      FixiUI.saveEnquiryDraft(providerId, {
+        title: title.value,
+        description: description.value,
+        preferredTimeNote: preferredTimeNote.value,
+        locationNote: locationNote.value,
+        categoryId: categoryId.value || null
+      });
+    }
+    ['title','description','preferredTimeNote','locationNote','categoryId'].forEach(id => {
+      document.getElementById(id).addEventListener('input', persistDraft);
+      document.getElementById(id).addEventListener('change', persistDraft);
+    });
+
+    function renderPhotos() {
+      const box = document.getElementById('photo-preview');
+      box.innerHTML = '';
+      photoFiles.forEach((f, idx) => {
+        const wrap = document.createElement('div');
+        const img = document.createElement('img');
+        img.alt = f.name; img.style.width = '88px'; img.style.height = '88px'; img.style.objectFit = 'cover'; img.style.borderRadius = '10px';
+        img.src = URL.createObjectURL(f);
+        const rm = document.createElement('button');
+        rm.type = 'button'; rm.className = 'btn btn-ghost'; rm.textContent = FixiI18n.t('remove');
+        rm.style.padding = '.25rem .5rem'; rm.style.minHeight = '32px'; rm.style.marginTop = '.25rem';
+        rm.addEventListener('click', () => { photoFiles.splice(idx, 1); renderPhotos(); });
+        wrap.appendChild(img); wrap.appendChild(rm); box.appendChild(wrap);
+      });
+    }
+    document.getElementById('photos').addEventListener('change', (e) => {
+      photoFiles = [...photoFiles, ...e.target.files];
+      e.target.value = '';
+      renderPhotos();
+    });
+
+    function clearRecording() {
+      audioBlob = null; chunks = [];
+      document.getElementById('rec-preview').removeAttribute('src');
+      document.getElementById('rec-preview').load();
+      document.getElementById('wave').style.width = '0%';
+      document.getElementById('rec-status').textContent = 'Idle';
+      document.getElementById('rec-clear').disabled = true;
+    }
+
+    document.getElementById('rec-start').addEventListener('click', async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        chunks = []; audioBlob = null;
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+        mediaRecorder.onstop = () => {
+          audioBlob = new Blob(chunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+          document.getElementById('rec-preview').src = URL.createObjectURL(audioBlob);
+          stream.getTracks().forEach(t => t.stop());
+          document.getElementById('rec-status').textContent = 'Recorded';
+          document.getElementById('rec-clear').disabled = false;
+          clearInterval(waveTimer);
+        };
+        mediaRecorder.start();
+        startedAt = Date.now();
+        document.getElementById('rec-start').disabled = true;
+        document.getElementById('rec-stop').disabled = false;
+        document.getElementById('rec-status').textContent = 'Recording…';
+        const wave = document.getElementById('wave');
+        waveTimer = setInterval(() => {
+          if (!mediaRecorder || mediaRecorder.state !== 'recording') { clearInterval(waveTimer); return; }
+          wave.style.width = Math.min(100, ((Date.now() - startedAt) / 30000) * 100) + '%';
+        }, 200);
+      } catch {
+        FixiUI.toast('Microphone unavailable — text-only is fine.', 'warning');
+      }
+    });
+    document.getElementById('rec-stop').addEventListener('click', () => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+      document.getElementById('rec-start').disabled = false;
+      document.getElementById('rec-stop').disabled = true;
+    });
+    document.getElementById('rec-clear').addEventListener('click', clearRecording);
+
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (submitting) return;
+      const errEl = document.getElementById('err');
+      const btn = document.getElementById('submit-btn');
+      errEl.hidden = true;
+      if (!title.value.trim() || !description.value.trim()) {
+        errEl.hidden = false; errEl.textContent = FixiI18n.t('enquiry_validation');
+        title.focus(); return;
+      }
+      persistDraft();
+      submitting = true;
+      FixiUI.setBusy(btn, true, FixiI18n.t('sending'));
+      try {
+        const body = {
+          providerId,
+          title: title.value.trim(),
+          description: description.value.trim(),
+          preferredTimeNote: preferredTimeNote.value,
+          locationNote: locationNote.value,
+          categoryId: categoryId.value ? Number(categoryId.value) : null
+        };
+        const enquiry = await FixiApi.post('/enquiries', body);
+        let mediaFailed = false;
+        try {
+          if (audioBlob) {
+            const fd = new FormData();
+            fd.append('file', audioBlob, 'voice-explain.webm');
+            fd.append('durationMs', String(Date.now() - startedAt));
+            await FixiApi.upload('/enquiries/' + enquiry.id + '/audio', fd);
+          }
+          for (const f of photoFiles) {
+            const fd = new FormData();
+            fd.append('file', f);
+            fd.append('caption', f.name);
+            await FixiApi.upload('/enquiries/' + enquiry.id + '/images', fd);
+          }
+        } catch (mediaEx) {
+          mediaFailed = true;
+          // Keep draft text so user does not lose work
+          persistDraft();
+          FixiUI.toast(FixiI18n.t('upload_partial'), 'warning');
+        }
+        if (!mediaFailed) FixiUI.clearEnquiryDraft(providerId);
+        FixiUI.toast(FixiI18n.t('enquiry_sent'), 'success');
+        location.href = '/pages/customer/track.html?id=' + enquiry.id;
+      } catch (ex) {
+        persistDraft();
+        errEl.hidden = false; errEl.textContent = ex.message;
+        FixiUI.toast(ex.message, 'error');
+        submitting = false;
+        FixiUI.setBusy(btn, false);
+      }
+    });
+    FixiI18n.apply(document.getElementById('main'));
+  </script>
+</body>
+</html>

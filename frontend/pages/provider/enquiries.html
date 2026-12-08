@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enquiries · Provider · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container">
+    <div id="crumbs"></div>
+    <h1 class="section-title">Enquiries</h1>
+    <p class="section-lead">Status chips show what needs a reply — open one job at a time.</p>
+    <div id="list" class="stack" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      {label:'Home', href:'/index.html'},
+      {label:'Provider dashboard', href:'/pages/provider/dashboard.html'},
+      {label:'Enquiries'}
+    ]);
+    if (!FixiAuth.requireRole(['PROVIDER'], '/pages/provider/login.html')) throw '';
+    const list = document.getElementById('list');
+    list.innerHTML = FixiUI.skeletonCards(2);
+    FixiApi.get('/enquiries/mine').then(rows => {
+      const me = FixiAuth.user();
+      const visible = (rows || []).filter(e => {
+        if (e.customerUserId != null && e.providerUserId != null
+            && Number(e.customerUserId) === Number(e.providerUserId)) return false;
+        if (me && e.customerUserId != null && Number(e.customerUserId) === Number(me.userId)) return false;
+        return true;
+      });
+      list.innerHTML = visible.length ? visible.map(e => `
+        <article class="panel row" style="justify-content:space-between;flex-wrap:wrap;gap:.75rem">
+          <div>
+            <strong>${FixiUI.escapeHtml(e.title)}</strong>
+            <p class="muted">${new Date(e.createdAt).toLocaleString()}</p>
+          </div>
+          <div class="row">${FixiUI.statusChip(e.status)}
+            <a class="btn btn-primary" href="/pages/provider/enquiry-detail.html?id=${e.id}">Manage</a>
+          </div>
+        </article>`).join('') : `<div class="empty"><p>No enquiries yet.</p><a class="btn btn-ghost" href="/pages/provider/dashboard.html">Back to dashboard</a></div>`;
+    }).catch(e => {
+      list.innerHTML = `<div class="empty">${FixiUI.escapeHtml(e.message)}</div>`;
+      FixiUI.toast(e.message, 'error');
+    });
+  </script>
+</body>
+</html>

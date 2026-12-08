@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Provider login · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="auth-shell">
+    <form class="panel auth-card stack" id="form">
+      <h1>Provider login</h1>
+      <p class="help">Demo (verified): <code>rajesh.plumber@fixi.local</code> / <code>Provider@123</code><br>
+        Also: <code>meena.electric@fixi.local</code>, <code>arjun.ac@fixi.local</code>, <code>priya.wood@fixi.local</code> — same password.<br>
+        Pending (not public): <code>pending.fix@fixi.local</code> / <code>Provider@123</code></p>
+      <div class="field"><label class="label" for="email">Email</label>
+        <input class="input" id="email" type="text" inputmode="email" autocomplete="username" required></div>
+      <div class="field"><label class="label" for="password">Password</label>
+        <input class="input" id="password" type="password" required autocomplete="current-password"></div>
+      <p class="error-text" id="err" hidden></p>
+      <button class="btn btn-primary" type="submit">Log in</button>
+      <p id="register-link-wrap"><a href="/pages/provider/register.html" data-provider-cta="login-register">Register as provider</a></p>
+    </form>
+  </main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (FixiAuth.isProviderAccount()) {
+      location.replace('/pages/provider/profile.html');
+    }
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('err');
+      err.hidden = true;
+      try {
+        const auth = await FixiAuth.login(email.value, password.value);
+        if (FixiAuth.roleOf(auth) !== 'PROVIDER') {
+          FixiUI.toast('Not a provider account', 'warning');
+          err.hidden = false;
+          err.textContent = 'Use a provider demo account (see above).';
+          return;
+        }
+        FixiUI.syncProviderCtas();
+        location.href = '/pages/provider/dashboard.html';
+      } catch (ex) { err.hidden = false; err.textContent = ex.message; }
+    });
+  </script>
+</body>
+</html>

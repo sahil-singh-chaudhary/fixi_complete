@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Favourites · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container">
+    <div id="crumbs"></div>
+    <h1 class="section-title">Favourites</h1>
+    <p class="section-lead">Providers you saved — recognition over recall when you return.</p>
+    <div id="list" class="provider-grid" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      {label:'Home', href:'/index.html'},
+      {label:'Dashboard', href:'/pages/customer/dashboard.html'},
+      {label:'Favourites'}
+    ]);
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+    const box = document.getElementById('list');
+    box.innerHTML = FixiUI.skeletonCards(3);
+    FixiApi.get('/favourites').then(list => {
+      box.innerHTML = list.length
+        ? list.map(p => FixiUI.providerCard(p)).join('')
+        : `<div class="empty"><p>No favourites yet.</p><a class="btn btn-primary" href="/pages/customer/browse.html">Browse services</a></div>`;
+    }).catch(e => {
+      box.innerHTML = `<div class="empty">${FixiUI.escapeHtml(e.message)}</div>`;
+      FixiUI.toast(e.message, 'error');
+    });
+  </script>
+</body>
+</html>

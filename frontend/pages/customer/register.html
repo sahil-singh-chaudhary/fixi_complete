@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer register · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="auth-shell">
+    <form class="panel auth-card stack" id="form">
+      <h1>Create customer account</h1>
+      <div class="field"><label class="label" for="fullName">Full name</label><input class="input" id="fullName" required></div>
+      <div class="field"><label class="label" for="email">Email</label><input class="input" id="email" type="text" inputmode="email" autocomplete="email" required></div>
+      <div id="phone-mount"></div>
+      <div class="field"><label class="label" for="password">Password (min 6)</label><input class="input" id="password" type="password" minlength="6" required></div>
+      <div id="location-mount"></div>
+      <p class="error-text" id="err" hidden></p>
+      <button class="btn btn-primary" type="submit">Register</button>
+      <p><a href="/pages/customer/login.html">Already have an account?</a></p>
+    </form>
+  </main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('phone-mount').innerHTML = FixiUI.phoneFieldHtml({ id: 'phone', value: '', startReadonly: false });
+    document.getElementById('location-mount').innerHTML = FixiUI.locationFieldsHtml({});
+    FixiUI.bindPhoneField(document.getElementById('form'));
+    FixiUI.bindLocationDetect(document.getElementById('form'));
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('err');
+      errEl.hidden = true;
+      try {
+        const emailVal = FixiUI.readValidatedEmail('email');
+        const phoneVal = FixiUI.readValidatedPhone('phone', { allowBlank: true });
+        const body = {
+          fullName: fullName.value, email: emailVal, phone: phoneVal, password: password.value,
+          city: city.value, pinCode: pinCode.value, addressLine: addressLine.value,
+          latitude: FixiUI.readHiddenCoord('latitude'),
+          longitude: FixiUI.readHiddenCoord('longitude')
+        };
+        const auth = await FixiApi.post('/auth/register/customer', body);
+        FixiAuth.saveSession(auth);
+        FixiUI.toast('Account created', 'success');
+        location.href = '/pages/customer/dashboard.html';
+      } catch (ex) {
+        errEl.hidden = false; errEl.textContent = ex.message; FixiSounds.error();
+      }
+    });
+  </script>
+</body>
+</html>

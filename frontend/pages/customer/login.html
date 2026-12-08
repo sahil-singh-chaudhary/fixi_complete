@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer login · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="auth-shell">
+    <form class="panel auth-card stack" id="form" aria-label="Customer login">
+      <h1>Customer login</h1>
+      <p class="help">Demo customer: <code>customer@fixi.local</code> / <code>Customer@123</code> (password is case-sensitive)</p>
+      <div class="field"><label class="label" for="email">Email</label>
+        <input class="input" id="email" type="text" inputmode="email" autocomplete="username" required></div>
+      <div class="field"><label class="label" for="password">Password</label>
+        <input class="input" id="password" type="password" required autocomplete="current-password"></div>
+      <p class="error-text" id="err" hidden></p>
+      <button class="btn btn-primary" type="submit">Log in</button>
+      <p id="login-alt-links">New here? <a href="/pages/customer/register.html">Create account</a> · <a href="/pages/provider/login.html">Provider</a> · <a href="/pages/admin/login.html">Admin</a></p>
+    </form>
+  </main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (FixiAuth.isLoggedIn() && FixiAuth.roleOf() === 'CUSTOMER') {
+      location.replace('/pages/customer/account.html');
+    } else if (FixiAuth.isProviderAccount()) {
+      const alt = document.getElementById('login-alt-links');
+      if (alt) {
+        alt.innerHTML = `Signed in as provider · <a href="${FixiUI.providerCtaHref()}">${FixiUI.escapeHtml(FixiUI.providerCtaLabel())}</a> · <a href="${FixiUI.accountHref()}">${FixiUI.escapeHtml(FixiUI.accountLabel())}</a>`;
+      }
+    } else if (FixiAuth.isLoggedIn() && FixiAuth.roleOf() === 'ADMIN') {
+      location.replace('/pages/admin/dashboard.html');
+    }
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('err');
+      err.hidden = true;
+      try {
+        const auth = await FixiAuth.login(document.getElementById('email').value, document.getElementById('password').value);
+        FixiUI.syncProviderCtas();
+        FixiUI.toast('Welcome, ' + auth.fullName, 'success');
+        location.href = FixiAuth.dashboardFor(auth.role);
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        FixiSounds.error();
+      }
+    });
+  </script>
+</body>
+</html>

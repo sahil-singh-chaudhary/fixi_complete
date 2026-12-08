@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order confirmation · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container" style="max-width:640px">
+    <div id="crumbs"></div>
+    <h1 class="section-title" data-i18n="order_confirm_title">Order confirmation</h1>
+    <div id="box" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: FixiI18n.t('nav_mart'), href: '/pages/customer/mart.html' },
+      { label: FixiI18n.t('order_confirm_title') }
+    ]);
+    const id = FixiUI.params().get('id');
+    const cached = (() => { try { return JSON.parse(sessionStorage.getItem('fixi_last_order') || 'null'); } catch { return null; } })();
+    const box = document.getElementById('box');
+    (async () => {
+      let order = cached && String(cached.id) === String(id) ? cached : null;
+      if (!order && id) {
+        try {
+          const orders = await FixiApi.get('/orders');
+          order = orders.find(o => String(o.id) === String(id)) || orders[0];
+        } catch (_) {}
+      }
+      if (!order) {
+        box.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('empty'),
+          help: 'No confirmation data — open order history.',
+          actionLabel: 'Orders',
+          actionHref: '/pages/customer/orders.html'
+        });
+        return;
+      }
+      box.innerHTML = `
+        <div class="panel stack order-summary-card">
+          ${FixiUI.trustChip('demo')}
+          <p class="help">${FixiI18n.t('demo_pay')}</p>
+          <h2>${FixiUI.escapeHtml(order.orderNumber)}</h2>
+          <p class="row">${FixiUI.statusChip(order.status)} <span class="price">${FixiUI.money(order.totalAmount)}</span></p>
+          <p>${FixiUI.escapeHtml(order.shippingAddress || '')}, ${FixiUI.escapeHtml(order.city || '')} ${FixiUI.escapeHtml(order.pinCode || '')}</p>
+          <ul>${(order.items||[]).map(i => `<li>${FixiUI.escapeHtml(i.nameEn || i.productName || 'Item')} × ${i.quantity}</li>`).join('')}</ul>
+          <div class="row">
+            <a class="btn btn-primary" href="/pages/customer/orders.html">Orders</a>
+            <a class="btn btn-ghost" href="/pages/customer/mart.html" data-i18n="continue_mart">Continue shopping</a>
+          </div>
+        </div>`;
+      FixiI18n.apply(box);
+    })();
+  </script>
+</body>
+</html>

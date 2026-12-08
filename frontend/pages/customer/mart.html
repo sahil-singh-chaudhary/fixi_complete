@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FIXI Mart</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container"><div id="crumbs"></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:1rem">
+      <div>
+        <h1 class="section-title" data-i18n="nav_mart">FIXI Mart</h1>
+        <p class="section-lead">Repair materials from the live catalog.</p>
+        <p id="demo-chip"></p>
+      </div>
+      <a class="btn btn-primary" href="/pages/customer/cart.html" data-i18n="cart">Cart</a>
+    </div>
+    <div class="toolbar">
+      <div class="field"><label class="label" for="cat" data-i18n="category">Category</label><select class="select" id="cat"><option value="" data-i18n="all_categories">All</option></select></div>
+      <button class="btn btn-ghost" type="button" id="reload" data-i18n="refresh">Refresh</button>
+    </div>
+    <div id="grid" class="provider-grid" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([{label:FixiI18n.t('nav_home'),href:'/index.html'},{label:FixiI18n.t('nav_mart')}]);
+    document.getElementById('demo-chip').innerHTML = FixiUI.trustChip('demo');
+    const params = FixiUI.params();
+    const focusProductId = params.get('productId');
+    const enquiryId = params.get('enquiryId');
+    const suggestionId = params.get('suggestionId');
+    if (enquiryId || suggestionId) {
+      const link = { enquiryId: enquiryId || null, suggestionIds: [] };
+      try {
+        const prev = JSON.parse(sessionStorage.getItem('fixi_mart_enquiry_link') || 'null') || link;
+        prev.enquiryId = enquiryId || prev.enquiryId;
+        if (suggestionId && !prev.suggestionIds.map(Number).includes(Number(suggestionId))) {
+          prev.suggestionIds.push(Number(suggestionId));
+        }
+        sessionStorage.setItem('fixi_mart_enquiry_link', JSON.stringify(prev));
+      } catch {
+        sessionStorage.setItem('fixi_mart_enquiry_link', JSON.stringify({
+          enquiryId, suggestionIds: suggestionId ? [Number(suggestionId)] : []
+        }));
+      }
+    }
+
+    function stockBadge(qty) {
+      if (qty <= 0) return `<span class="stock-badge out">${FixiI18n.t('out_of_stock')}</span>`;
+      if (qty <= 3) return `<span class="stock-badge low">${FixiI18n.t('low_stock')} (${qty})</span>`;
+      return `<span class="stock-badge ok">${FixiI18n.t('in_stock')} (${qty})</span>`;
+    }
+
+    async function load() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = FixiUI.skeletonCards(4);
+      try {
+        const cats = await FixiApi.get('/product-categories');
+        const sel = document.getElementById('cat');
+        if (sel.options.length <= 1) cats.forEach(c => {
+          const o = document.createElement('option'); o.value = c.id; o.textContent = FixiI18n.lang()==='hi'?c.nameHi:c.nameEn; sel.appendChild(o);
+        });
+        let products;
+        if (focusProductId) {
+          const one = await FixiApi.get('/products/' + focusProductId);
+          products = [one];
+          document.querySelector('.section-lead').textContent =
+            'Suggested product for your enquiry — add to cart for demo checkout, or go back to browse all.';
+        } else {
+          const q = sel.value ? ('?categoryId=' + sel.value) : '';
+          products = await FixiApi.get('/products' + q);
+        }
+        if (!products.length) {
+          grid.innerHTML = FixiUI.emptyState({
+            title: FixiI18n.t('empty'),
+            help: 'Try another category or refresh.',
+            actionLabel: FixiI18n.t('refresh'),
+            actionId: 'retry-empty'
+          });
+          document.getElementById('retry-empty')?.addEventListener('click', load);
+          return;
+        }
+        grid.innerHTML = products.map(p => {
+          const oos = (p.stockQty || 0) <= 0;
+          const focus = focusProductId && String(p.id) === String(focusProductId);
+          return `
+          <article class="card-interactive ${oos ? 'is-oos' : ''} ${focus ? 'mart-focus-card' : ''}" id="product-${p.id}">
+            <h3>${FixiUI.escapeHtml(FixiI18n.productName(p))}</h3>
+            <p class="muted">${FixiUI.escapeHtml(p.descriptionEn || '')}</p>
+            <p class="price">${FixiUI.money(p.price)}</p>
+            <p>${stockBadge(p.stockQty || 0)}</p>
+            ${focus && suggestionId ? `<p class="help">Linked to enquiry suggestion #${FixiUI.escapeHtml(suggestionId)}. Local sourcing is marked on Track — not here.</p>` : ''}
+            ${oos
+              ? `<button class="btn btn-ghost" type="button" disabled>${FixiI18n.t('out_of_stock')}</button>`
+              : `<button class="btn btn-primary" type="button" data-add="${p.id}">${FixiI18n.t('cart')} +</button>`}
+            ${focusProductId ? `<a class="btn btn-ghost" href="/pages/customer/mart.html">Browse all products</a>` : ''}
+          </article>`;
+        }).join('');
+        if (focusProductId) document.getElementById('product-' + focusProductId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (e) {
+        grid.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('error_generic'),
+          help: e.message,
+          actionLabel: FixiI18n.t('try_again'),
+          actionId: 'retry'
+        });
+        document.getElementById('retry')?.addEventListener('click', load);
+        FixiUI.toast(e.message, 'error');
+      }
+    }
+    document.getElementById('grid').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-add]');
+      if (!btn) return;
+      if (!FixiAuth.isLoggedIn()) { location.href = '/pages/customer/login.html'; return; }
+      FixiUI.setBusy(btn, true, '…');
+      try {
+        await FixiApi.post('/cart', { productId: Number(btn.dataset.add), quantity: 1 });
+        if (suggestionId) {
+          try {
+            const prev = JSON.parse(sessionStorage.getItem('fixi_mart_enquiry_link') || '{}');
+            const ids = prev.suggestionIds || [];
+            if (!ids.map(Number).includes(Number(suggestionId))) ids.push(Number(suggestionId));
+            sessionStorage.setItem('fixi_mart_enquiry_link', JSON.stringify({
+              enquiryId: enquiryId || prev.enquiryId || null,
+              suggestionIds: ids
+            }));
+          } catch (_) {}
+        }
+        FixiUI.toast(FixiI18n.t('added_cart'), 'success');
+      } catch (ex) { FixiUI.toast(ex.message, 'error'); }
+      finally { FixiUI.setBusy(btn, false); }
+    });
+    document.getElementById('cat').addEventListener('change', () => {
+      if (focusProductId) location.href = '/pages/customer/mart.html';
+      else load();
+    });
+    document.getElementById('reload').addEventListener('click', load);
+    FixiI18n.apply(document.getElementById('main'));
+    load();
+  </script>
+</body>
+</html>

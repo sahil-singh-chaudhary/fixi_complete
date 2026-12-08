@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find Services · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section">
+    <div class="container">
+      <div id="crumbs"></div>
+      <div class="page-header">
+        <div>
+          <h1 class="section-title" data-i18n="nav_find">Find Services</h1>
+          <p class="section-lead" data-i18n="browse_lead">One step at a time: pick a service and place, then choose a pro.</p>
+        </div>
+        <a class="btn btn-ghost" href="/pages/customer/smart-finder.html" data-i18n="cta_finder">Smart Service Finder</a>
+      </div>
+
+      <div class="legend-row" aria-label="Trust legend">
+        <span data-trust></span>
+      </div>
+      <div id="recent"></div>
+
+      <form class="toolbar" id="filters" aria-label="Search filters">
+        <div class="field"><label class="label" for="q" data-i18n="search">Search</label><input class="input" id="q" data-i18n-placeholder="search_placeholder" placeholder="Search providers or needs" autocomplete="off"></div>
+        <div class="field"><label class="label" for="city" data-i18n="city_placeholder">City</label><input class="input" id="city" data-i18n-placeholder="city_placeholder" placeholder="City" autocomplete="address-level2"></div>
+        <div class="field"><label class="label" for="pin" data-i18n="pin_fallback">PIN</label><input class="input" id="pin" placeholder="PIN (filter via city)" inputmode="numeric" autocomplete="postal-code"></div>
+        <div class="field"><label class="label" for="category" data-i18n="category">Category</label><select class="select" id="category"><option value="" data-i18n="all_categories">All categories</option></select></div>
+        <div class="field"><label class="label" for="sort" data-i18n="sort_label">Sort</label>
+          <select class="select" id="sort">
+            <option value="rating">Rating (from reviews)</option>
+            <option value="distance">Distance</option>
+            <option value="price_asc">Price ↑</option>
+            <option value="price_desc">Price ↓</option>
+            <option value="name">Name</option>
+          </select>
+        </div>
+        <div class="field"><label class="label"><input type="checkbox" id="available"> <span data-i18n="available_only">Available now</span></label></div>
+        <button type="submit" class="btn btn-primary" id="search-btn" data-i18n="search">Search</button>
+        <button type="button" class="btn btn-ghost" id="geo-btn" data-i18n="use_location">Use my location</button>
+      </form>
+
+      <div class="consent-banner" id="geo-help">
+        <strong data-i18n="location_consent">Location consent</strong>
+        <p class="help" style="margin:0.35rem 0 0" data-i18n="map_help">Distances are approximate straight-line (not road). Location permission is optional — use city or PIN if denied.</p>
+      </div>
+
+      <div class="browse-view-toggle" role="group" aria-label="Results view">
+        <button type="button" class="btn btn-secondary" id="view-list" aria-pressed="true" data-i18n="list_view">List</button>
+        <button type="button" class="btn btn-ghost" id="view-map" aria-pressed="false" data-i18n="map_view">Map</button>
+      </div>
+      <p class="map-distance-note" data-i18n="map_help">Distances are approximate straight-line (not road).</p>
+
+      <div id="status-line" class="muted" aria-live="polite" style="margin-bottom:.75rem"></div>
+      <div id="map" class="browse-map hidden" role="region" aria-label="Provider map"></div>
+      <div id="results" class="provider-grid" aria-live="polite"></div>
+    </div>
+  </main>
+  <div id="f"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: FixiI18n.t('nav_home'), href: '/index.html' },
+      { label: FixiI18n.t('nav_find') }
+    ]);
+    document.querySelector('[data-trust]').outerHTML =
+      FixiUI.trustChip('verified') + FixiUI.trustChip('provider') + FixiUI.trustChip('review');
+    document.getElementById('recent').innerHTML = FixiUI.recentProvidersHtml();
+
+    let coords = null;
+    let lastResults = [];
+    let map = null;
+    let markersLayer = null;
+    let viewMode = 'list';
+
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('fixi_geo') || 'null');
+      if (saved && saved.lat != null && saved.lon != null) coords = saved;
+    } catch (_) {}
+
+    const params = FixiUI.params();
+    const pref = FixiUI.loadLocationPref();
+    const journey = FixiUI.loadJourney();
+    const ctx = FixiUI.loadSearchContext();
+
+    if (params.get('city')) document.getElementById('city').value = params.get('city');
+    else if (ctx?.city) document.getElementById('city').value = ctx.city;
+    else if (journey.city) document.getElementById('city').value = journey.city;
+    else if (pref?.city) document.getElementById('city').value = pref.city;
+    if (params.get('pin')) document.getElementById('pin').value = params.get('pin');
+    else if (pref?.pin) document.getElementById('pin').value = pref.pin;
+    if (params.get('q')) document.getElementById('q').value = params.get('q');
+    else if (ctx?.q) document.getElementById('q').value = ctx.q;
+    if (coords) document.getElementById('sort').value = 'distance';
+
+    if (!journey.step || journey.step === 'service') FixiUI.setJourneyStep('location');
+
+    async function loadCategories() {
+      const cats = await FixiApi.get('/categories');
+      const sel = document.getElementById('category');
+      const want = params.get('categoryId') || ctx?.categoryId || journey.categoryId || '';
+      cats.forEach(c => {
+        const o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = FixiI18n.catName(c);
+        if (String(want) === String(c.id)) o.selected = true;
+        sel.appendChild(o);
+      });
+      if (params.get('categoryId')) {
+        const cat = cats.find(c => String(c.id) === params.get('categoryId'));
+        FixiUI.saveJourney({
+          step: 'location',
+          categoryId: params.get('categoryId'),
+          categoryName: cat ? FixiI18n.catName(cat) : ''
+        });
+        FixiUI.renderJourneyBar('location');
+      }
+    }
+
+    function persistFilters() {
+      const city = document.getElementById('city').value.trim();
+      const pin = document.getElementById('pin').value.trim();
+      const categoryId = document.getElementById('category').value;
+      const catOpt = document.getElementById('category').selectedOptions[0];
+      const categoryName = categoryId ? (catOpt?.textContent || '') : '';
+      const q = document.getElementById('q').value.trim();
+      FixiUI.saveSearchContext({ city, categoryId, categoryName, q, step: city || categoryId ? 'pros' : 'location' });
+      if (city || pin) FixiUI.saveLocationPref(city, pin);
+      FixiUI.setJourneyStep(city || categoryId ? 'pros' : 'location');
+    }
+
+    function ensureMap() {
+      if (map || typeof L === 'undefined') return map;
+      map = L.map('map', { scrollWheelZoom: true });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(map);
+      markersLayer = L.layerGroup().addTo(map);
+      return map;
+    }
+
+    function renderMap(list) {
+      if (typeof L === 'undefined') {
+        FixiUI.toast('Map library failed to load', 'error');
+        return;
+      }
+      ensureMap();
+      markersLayer.clearLayers();
+      const bounds = [];
+      if (coords) {
+        const you = L.circleMarker([coords.lat, coords.lon], {
+          radius: 8, color: '#0b3d4a', fillColor: '#1f7a8c', fillOpacity: 0.9
+        }).bindPopup(FixiI18n.t('your_location'));
+        markersLayer.addLayer(you);
+        bounds.push([coords.lat, coords.lon]);
+      }
+      list.forEach(p => {
+        if (p.latitude == null || p.longitude == null) return;
+        const dist = FixiUI.formatApproxDistance(p.distanceKm, { unavailable: true });
+        const popup = `<strong>${FixiUI.escapeHtml(p.businessName)}</strong><br>
+          ${FixiUI.escapeHtml(p.city || '')}${p.pinCode ? ' · ' + FixiUI.escapeHtml(p.pinCode) : ''}<br>
+          ${FixiUI.escapeHtml(dist)}<br>
+          <a href="/pages/customer/provider.html?id=${p.id}">${FixiI18n.t('view')}</a>`;
+        const m = L.marker([p.latitude, p.longitude]).bindPopup(popup);
+        markersLayer.addLayer(m);
+        bounds.push([p.latitude, p.longitude]);
+      });
+      setTimeout(() => {
+        map.invalidateSize();
+        if (bounds.length) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 13 });
+        else map.setView([28.6139, 77.209], 11);
+      }, 50);
+    }
+
+    function setView(mode) {
+      viewMode = mode;
+      const listBtn = document.getElementById('view-list');
+      const mapBtn = document.getElementById('view-map');
+      const mapEl = document.getElementById('map');
+      const results = document.getElementById('results');
+      const listOn = mode === 'list';
+      listBtn.setAttribute('aria-pressed', listOn ? 'true' : 'false');
+      mapBtn.setAttribute('aria-pressed', listOn ? 'false' : 'true');
+      listBtn.className = listOn ? 'btn btn-secondary' : 'btn btn-ghost';
+      mapBtn.className = listOn ? 'btn btn-ghost' : 'btn btn-secondary';
+      results.classList.toggle('hidden', !listOn);
+      mapEl.classList.toggle('hidden', listOn);
+      if (!listOn) renderMap(lastResults);
+    }
+
+    async function search() {
+      persistFilters();
+      const q = new URLSearchParams();
+      const query = document.getElementById('q').value.trim();
+      const city = document.getElementById('city').value.trim();
+      const pin = document.getElementById('pin').value.trim();
+      const categoryId = document.getElementById('category').value;
+      const sort = document.getElementById('sort').value;
+      if (query) q.set('q', query);
+      if (city) q.set('city', city);
+      // PIN alone cannot invent distance — use as city filter hint when city empty
+      if (!city && pin) q.set('city', pin);
+      if (categoryId) q.set('categoryId', categoryId);
+      if (sort) q.set('sort', sort);
+      if (document.getElementById('available').checked) q.set('availableOnly', 'true');
+      if (coords) { q.set('lat', coords.lat); q.set('lon', coords.lon); }
+      history.replaceState(null, '', '/pages/customer/browse.html?' + q.toString());
+
+      const box = document.getElementById('results');
+      const status = document.getElementById('status-line');
+      const btn = document.getElementById('search-btn');
+      FixiUI.setBusy(btn, true, FixiI18n.t('searching'));
+      box.innerHTML = FixiUI.skeletonCards(4);
+      status.textContent = FixiI18n.t('loading');
+      try {
+        const list = await FixiApi.get('/discovery/search?' + q.toString());
+        lastResults = list;
+        if (!list.length) {
+          box.innerHTML = FixiUI.emptyState({
+            title: FixiI18n.t('no_providers'),
+            help: FixiI18n.t('no_providers_help'),
+            actionLabel: FixiI18n.t('cta_finder'),
+            actionHref: '/pages/customer/smart-finder.html'
+          });
+          status.textContent = '0';
+          if (viewMode === 'map') renderMap([]);
+          return;
+        }
+        box.innerHTML = list.map(p => FixiUI.providerCard(p)).join('');
+        const withDist = list.filter(p => p.distanceKm != null).length;
+        status.textContent = `${list.length} ${FixiI18n.t('results_suffix')}` +
+          (withDist ? ` · ${withDist} with approx. distance` : (coords ? '' : ' · share location for distances'));
+        FixiSounds.click();
+        if (viewMode === 'map') renderMap(list);
+      } catch (e) {
+        box.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('error_generic'),
+          help: e.message,
+          actionLabel: FixiI18n.t('try_again'),
+          actionId: 'retry'
+        });
+        status.textContent = 'Error';
+        document.getElementById('retry')?.addEventListener('click', search);
+        FixiUI.toast(e.message, 'error');
+      } finally {
+        FixiUI.setBusy(btn, false);
+      }
+    }
+
+    document.getElementById('filters').addEventListener('submit', e => { e.preventDefault(); search(); });
+    document.getElementById('category').addEventListener('change', () => {
+      const opt = document.getElementById('category').selectedOptions[0];
+      FixiUI.saveJourney({
+        categoryId: document.getElementById('category').value,
+        categoryName: document.getElementById('category').value ? opt.textContent : '',
+        step: 'location'
+      });
+    });
+    document.getElementById('view-list').addEventListener('click', () => setView('list'));
+    document.getElementById('view-map').addEventListener('click', () => setView('map'));
+    document.getElementById('geo-btn').addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        FixiUI.toast('Geolocation not supported. Use city or PIN instead.', 'warning');
+        return;
+      }
+      FixiUI.toast(FixiI18n.t('location_consent') + '…', 'info');
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+          sessionStorage.setItem('fixi_geo', JSON.stringify(coords));
+          document.getElementById('sort').value = 'distance';
+          document.getElementById('geo-help').innerHTML =
+            `<strong>${FixiI18n.t('location_on')}</strong><p class="help" style="margin:.35rem 0 0">${FixiI18n.t('map_help')}</p>`;
+          FixiUI.setJourneyStep('pros');
+          FixiUI.toast(FixiI18n.t('location_on'), 'success');
+          search();
+        },
+        () => {
+          coords = null;
+          sessionStorage.removeItem('fixi_geo');
+          FixiUI.toast('Location permission denied. Use city or PIN — distances stay hidden until both coordinates exist.', 'warning');
+        },
+        { enableHighAccuracy: false, timeout: 10000 }
+      );
+    });
+
+    loadCategories().then(search).catch(e => FixiUI.toast(e.message, 'error'));
+  </script>
+</body>
+</html>

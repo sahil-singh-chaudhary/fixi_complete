@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage enquiry · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container inquiry-manage">
+    <div id="crumbs"></div>
+    <div id="content" aria-live="polite"></div>
+  </div></main>
+  <div id="drawer-root"></div>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['PROVIDER'], '/pages/provider/login.html')) throw '';
+    const id = FixiUI.params().get('id');
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: 'Dashboard', href: '/pages/provider/dashboard.html' },
+      { label: 'Enquiries', href: '/pages/provider/enquiries.html' },
+      { label: 'Manage' }
+    ]);
+
+    const TERMINAL = new Set(['COMPLETED', 'CANCELLED', 'REJECTED']);
+    const NEW_STATUSES = new Set(['SUBMITTED', 'VIEWED', 'RESPONDED']);
+    function alreadyAccepted(timeline) {
+      return (timeline || []).some(t => t.toStatus === 'ACCEPTED');
+    }
+    function canAccept(status, timeline) {
+      return (NEW_STATUSES.has(status) || status === 'ESTIMATE_SENT' || status === 'ESTIMATE_DECLINED')
+        && !alreadyAccepted(timeline);
+    }
+    function canDeclineInquiry(status) {
+      return !TERMINAL.has(status);
+    }
+    function canWorkTools(status) {
+      return ['ACCEPTED', 'ESTIMATE_SENT', 'ESTIMATE_DECLINED', 'IN_PROGRESS'].includes(status);
+    }
+
+    function openDrawer(title, bodyHtml) {
+      const root = document.getElementById('drawer-root');
+      root.innerHTML = `
+        <div class="drawer-backdrop" id="drawer-backdrop" role="presentation">
+          <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+            <div class="drawer-header">
+              <h2 id="drawer-title">${FixiUI.escapeHtml(title)}</h2>
+              <button type="button" class="icon-btn" id="drawer-close" aria-label="Close">✕</button>
+            </div>
+            <div class="drawer-body">${bodyHtml}</div>
+          </aside>
+        </div>`;
+      const close = () => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+      const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+      document.addEventListener('keydown', onKey);
+      root.querySelector('#drawer-close').onclick = close;
+      root.querySelector('#drawer-backdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'drawer-backdrop') close();
+      });
+      if (window.FixiUI?.trapFocus) FixiUI.trapFocus(root.querySelector('.drawer-panel'));
+      return { close, panel: root.querySelector('.drawer-panel') };
+    }
+
+    async function hydrateMedia(container) {
+      const nodes = [...container.querySelectorAll('[data-auth-src]')];
+      const blobUrls = [];
+      for (const el of nodes) {
+        try {
+          const url = await FixiApi.mediaBlobUrl(el.dataset.authSrc);
+          el.src = url;
+          el.hidden = false;
+          if (el.tagName === 'IMG') blobUrls.push({ el, url, path: el.dataset.authSrc });
+        } catch {
+          el.insertAdjacentHTML('afterend', '<p class="error-text">Could not load media</p>');
+        }
+      }
+      return blobUrls;
+    }
+
+    (async () => {
+      const box = document.getElementById('content');
+      box.innerHTML = FixiUI.skeletonCards(2);
+      const e = await FixiApi.get('/enquiries/' + id);
+      const selfService = e.customerUserId != null && e.providerUserId != null
+        && Number(e.customerUserId) === Number(e.providerUserId);
+      if (selfService) {
+        box.innerHTML = `<div class="empty"><p>This enquiry targets your own listing and cannot be accepted.</p>
+          <a class="btn btn-primary" href="/pages/provider/enquiries.html">Back to enquiries</a></div>`;
+        return;
+      }
+      const products = await FixiApi.get('/products');
+      const estimates = await FixiApi.get('/enquiries/' + id + '/estimates').catch(() => []);
+      const materials = await FixiApi.get('/enquiries/' + id + '/materials').catch(() => []);
+      const accepted = alreadyAccepted(e.timeline);
+      const showAccept = canAccept(e.status, e.timeline);
+      const showDecline = canDeclineInquiry(e.status);
+      const isNew = NEW_STATUSES.has(e.status) && !accepted;
+      const showTools = canWorkTools(e.status);
+      const needsMaterials = e.needsMaterials !== false;
+
+      const imagesHtml = (e.images || []).length
+        ? `<div class="enquiry-media-grid" role="list">${e.images.map((i, idx) => `
+            <button type="button" class="enquiry-media-thumb" data-photo-index="${idx}" aria-label="Open customer photo ${idx + 1}">
+              <img data-auth-src="${FixiUI.escapeHtml(i.url)}" alt="${FixiUI.escapeHtml(i.caption || 'Customer photo')}" hidden>
+            </button>`).join('')}</div>
+            <p class="help">Tap a thumbnail for full size. Use arrows or Escape in the viewer.</p>`
+        : '<p class="muted">No photos attached.</p>';
+      const audioHtml = (e.audio || []).length
+        ? e.audio.map(a => `<audio controls data-auth-src="${FixiUI.escapeHtml(a.url)}" style="width:100%;margin-bottom:.5rem"></audio>`).join('')
+        : '';
+
+      box.innerHTML = `
+        <header class="inquiry-header">
+          <h1 class="section-title">${FixiUI.escapeHtml(e.title)}</h1>
+          <p class="inquiry-meta">From ${FixiUI.escapeHtml(e.customerName)} · ${FixiUI.statusChip(e.status)}
+            ${e.categoryName ? `<span class="badge">${FixiUI.escapeHtml(e.categoryName)}</span>` : ''}
+            ${accepted ? '<span class="trust-chip trust-verified">Accepted</span>' : ''}</p>
+        </header>
+
+        <section class="panel">
+          <h2>Customer details</h2>
+          <p class="inquiry-body">${FixiUI.escapeHtml(e.description)}</p>
+          ${e.preferredTimeNote ? `<p class="help">Preferred time: ${FixiUI.escapeHtml(e.preferredTimeNote)}</p>` : ''}
+          ${e.locationNote ? `<p class="help">Location note: ${FixiUI.escapeHtml(e.locationNote)}</p>` : ''}
+          <h3 class="profile-subhead">Photos &amp; voice</h3>
+          ${audioHtml}
+          ${imagesHtml}
+        </section>
+
+        <section class="panel" style="margin-top:1rem">
+          <h2>Status timeline</h2>
+          <ul class="timeline">${(e.timeline||[]).map(t =>
+            `<li>${FixiUI.statusChip(t.toStatus)}<br><span class="muted">${new Date(t.changedAt).toLocaleString()}</span><br>${FixiUI.escapeHtml(t.note||'')}</li>`
+          ).join('') || '<li class="muted">No history yet</li>'}</ul>
+        </section>
+
+        ${TERMINAL.has(e.status) ? `
+        <section class="panel" style="margin-top:1rem">
+          <p class="help">This enquiry is <strong>${FixiUI.escapeHtml(e.status)}</strong> — closed for further decisions.</p>
+        </section>` : `
+        <section class="panel panel-actions" style="margin-top:1rem">
+          <h2>${isNew ? 'Respond to inquiry' : 'Next actions'}</h2>
+          ${isNew ? `<p class="help">New inquiry — Accept or Decline only. Estimate and materials open after you accept.</p>
+            <div class="row action-row">
+              <button type="button" class="btn btn-primary" id="accept-btn">${FixiI18n.t('accept_inquiry')}</button>
+              <button type="button" class="btn btn-secondary" id="decline-btn">${FixiI18n.t('decline_inquiry')}</button>
+            </div>` : `
+            <div class="row action-row">
+              ${showAccept ? `<button type="button" class="btn btn-primary" id="accept-btn">${FixiI18n.t('accept_inquiry')}</button>` : ''}
+              ${showTools ? `<button type="button" class="btn btn-primary" id="open-estimate">Send Estimate</button>` : ''}
+              ${showTools && needsMaterials ? `<button type="button" class="btn btn-secondary" id="open-materials">Suggest Materials</button>` : ''}
+              ${showDecline ? `<button type="button" class="btn btn-ghost" id="decline-btn">${FixiI18n.t('decline_inquiry')}</button>` : ''}
+            </div>
+            ${e.status === 'ESTIMATE_DECLINED' ? `<p class="help" role="status">Customer declined the last estimate — send a revised estimate when ready.</p>` : ''}
+            ${!needsMaterials ? `<p class="help">This category does not need Mart materials.</p>` : ''}
+            <p class="help" style="margin-top:.75rem">Decline Inquiry closes the job as REJECTED. It is different from a customer declining an estimate (which asks for a revision).</p>`}
+        </section>`}
+
+        ${estimates.length ? `<section class="panel" style="margin-top:1rem"><h2>Estimates</h2>
+          ${estimates.map((x,i) => `<p><strong>${i===0?'Latest':'Earlier'}</strong> · ${FixiUI.money(x.totalCost)} · ${FixiUI.escapeHtml(x.notes||'')}</p>`).join('')}
+        </section>` : ''}
+
+        ${materials.length ? `<section class="panel" style="margin-top:1rem"><h2>Suggested materials</h2>
+          <ul class="service-list">${materials.map(m => `<li class="service-row">
+            <span><strong>${FixiUI.escapeHtml(m.productNameEn || m.materialName)}</strong>
+              ${m.unitPrice != null ? ` · ${FixiUI.money(m.unitPrice)}` : ''} × ${m.quantitySuggested}</span>
+            <span class="status-chip">${FixiUI.escapeHtml(FixiUI.materialDecisionLabel(m.customerDecision))}</span>
+          </li>`).join('')}</ul>
+        </section>` : ''}
+      `;
+
+      const photoBlobs = await hydrateMedia(box);
+      const photoUrls = photoBlobs.map(p => p.url);
+      box.querySelectorAll('[data-photo-index]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          FixiUI.openLightbox(photoUrls, Number(btn.dataset.photoIndex), 'Customer photo');
+        });
+      });
+
+      let busy = false;
+      async function setStatus(status, note) {
+        if (busy) return;
+        busy = true;
+        await FixiApi.patch('/enquiries/' + id + '/status', { status, note: note || '' });
+        FixiUI.toast('Status → ' + status, 'success');
+        location.reload();
+      }
+
+      const acceptBtn = document.getElementById('accept-btn');
+      if (acceptBtn) acceptBtn.onclick = async () => {
+        if (!showAccept) { FixiUI.toast('Accept is not available for this status', 'warning'); return; }
+        if (!confirm('Accept this inquiry?')) return;
+        FixiUI.setBusy(acceptBtn, true, '…');
+        try { await setStatus('ACCEPTED', 'Accepted by provider'); }
+        catch (ex) { busy = false; FixiUI.toast(ex.message, 'error'); FixiUI.setBusy(acceptBtn, false); }
+      };
+      const declineBtn = document.getElementById('decline-btn');
+      if (declineBtn) declineBtn.onclick = async () => {
+        if (!id) { FixiUI.toast('Missing enquiry id', 'error'); return; }
+        if (!canDeclineInquiry(e.status)) {
+          FixiUI.toast('This enquiry cannot be declined from status ' + e.status, 'warning');
+          return;
+        }
+        if (!confirm(FixiI18n.t('decline_confirm'))) return;
+        FixiUI.setBusy(declineBtn, true, '…');
+        try { await setStatus('REJECTED', 'Declined by provider'); }
+        catch (ex) {
+          busy = false;
+          FixiUI.toast(ex.message || 'Could not decline this enquiry', 'error');
+          FixiUI.setBusy(declineBtn, false);
+        }
+      };
+
+      document.getElementById('open-estimate')?.addEventListener('click', () => {
+        const isRev = estimates.length > 0 || e.status === 'ESTIMATE_DECLINED';
+        const drawer = openDrawer(isRev ? 'Revise estimate' : 'Send Estimate', `
+          <form id="est-form" class="stack">
+            <p class="help">${isRev ? 'Saves a labelled revision — does not re-Accept.' : 'Advances to ESTIMATE_SENT once.'}</p>
+            <div class="field"><label class="label" for="labour">Labour cost (₹)</label>
+              <input class="input" id="labour" type="number" min="0" step="1" value="0" required></div>
+            <div class="field"><label class="label" for="materialsCost">Material cost (₹)</label>
+              <input class="input" id="materialsCost" type="number" min="0" step="1" value="0"></div>
+            <p class="price" aria-live="polite">Total: <span id="est-total">₹0</span></p>
+            <div class="field"><label class="label" for="hours">Hours (optional)</label>
+              <input class="input" id="hours" type="number" min="0" step="0.5"></div>
+            <div class="field"><label class="label" for="estNotes">Notes</label>
+              <textarea class="textarea" id="estNotes" placeholder="${isRev ? 'Revision notes' : 'Estimate notes'}"></textarea></div>
+            <button class="btn btn-primary" type="submit">${isRev ? 'Save revision' : 'Send estimate'}</button>
+          </form>`);
+        const labour = drawer.panel.querySelector('#labour');
+        const materialsCost = drawer.panel.querySelector('#materialsCost');
+        const totalEl = drawer.panel.querySelector('#est-total');
+        const syncTotal = () => {
+          const t = (Number(labour.value) || 0) + (Number(materialsCost.value) || 0);
+          totalEl.textContent = FixiUI.money(t);
+        };
+        labour.addEventListener('input', syncTotal);
+        materialsCost.addEventListener('input', syncTotal);
+        syncTotal();
+        drawer.panel.querySelector('#est-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          if (busy) return;
+          busy = true;
+          const btn = ev.target.querySelector('[type=submit]');
+          FixiUI.setBusy(btn, true, '…');
+          try {
+            await FixiApi.post('/enquiries/' + id + '/estimates', {
+              labourCost: Number(labour.value || 0),
+              materialsCost: Number(materialsCost.value || 0),
+              estimatedHours: hours.value ? Number(hours.value) : null,
+              notes: estNotes.value
+            });
+            FixiUI.toast(isRev ? 'Estimate revised' : 'Estimate sent', 'success');
+            location.reload();
+          } catch (ex) {
+            busy = false;
+            FixiUI.toast(ex.message, 'error');
+            FixiUI.setBusy(btn, false);
+          }
+        });
+      });
+
+      document.getElementById('open-materials')?.addEventListener('click', () => {
+        const drawer = openDrawer('Suggest Materials', `
+          <form id="mat-form" class="stack">
+            <p class="help">Pick a product from FIXI Mart — free-text names are not allowed.</p>
+            <div class="field"><label class="label" for="matProduct">Mart product</label>
+              <select class="select" id="matProduct" required>
+                <option value="">Choose product…</option>
+                ${products.map(p => `<option value="${p.id}">${FixiUI.escapeHtml(p.nameEn)} · ${FixiUI.money(p.price)} · stock ${p.stockQty}</option>`).join('')}
+              </select></div>
+            <div class="field"><label class="label" for="matQty">Quantity</label>
+              <input class="input" id="matQty" type="number" min="1" value="1" required></div>
+            <div class="field"><label class="label" for="matNotes">Note to customer</label>
+              <textarea class="textarea" id="matNotes" placeholder="Why this part helps"></textarea></div>
+            <button class="btn btn-primary" type="submit">Suggest to customer</button>
+          </form>
+          ${materials.length ? `<h3 class="profile-subhead">Already suggested</h3>
+            <ul class="service-list">${materials.map(m => `<li class="service-row"><span>${FixiUI.escapeHtml(m.productNameEn||m.materialName)}</span><span>${FixiUI.escapeHtml(FixiUI.materialDecisionLabel(m.customerDecision))}</span></li>`).join('')}</ul>` : ''}`);
+        drawer.panel.querySelector('#mat-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          if (busy) return;
+          const productId = Number(matProduct.value);
+          if (!productId) { FixiUI.toast('Choose a Mart product', 'warning'); return; }
+          busy = true;
+          const btn = ev.target.querySelector('[type=submit]');
+          FixiUI.setBusy(btn, true, '…');
+          try {
+            await FixiApi.post('/enquiries/' + id + '/materials', {
+              productId,
+              quantitySuggested: Number(matQty.value || 1),
+              notes: matNotes.value
+            });
+            FixiUI.toast('Material suggested', 'success');
+            location.reload();
+          } catch (ex) {
+            busy = false;
+            FixiUI.toast(ex.message, 'error');
+            FixiUI.setBusy(btn, false);
+          }
+        });
+      });
+    })().catch(e => {
+      document.getElementById('content').innerHTML = FixiUI.emptyState({
+        title: FixiI18n.t('error_generic'),
+        help: e.message,
+        actionLabel: 'Enquiries',
+        actionHref: '/pages/provider/enquiries.html'
+      });
+    });
+  </script>
+</body>
+</html>

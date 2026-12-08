@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer dashboard · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container">
+    <div id="crumbs"></div>
+    <div class="page-header">
+      <div>
+        <h1 class="section-title">Your FIXI dashboard</h1>
+        <p class="section-lead">See status at a glance. One primary action: find a service or track an enquiry.</p>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:1rem;flex-wrap:wrap">
+      <a class="btn btn-primary" href="/pages/customer/browse.html">Find services</a>
+      <a class="btn btn-secondary" href="/pages/customer/account.html" data-i18n="nav_account">My account</a>
+      <a class="btn btn-ghost" href="/pages/customer/mart.html">FIXI Mart</a>
+      <a class="btn btn-ghost" href="/pages/customer/favourites.html">Favourites</a>
+      <a class="btn btn-ghost" href="/pages/customer/orders.html">Orders</a>
+    </div>
+    <div id="recent"></div>
+    <h2>Your enquiries</h2>
+    <div id="list" class="stack" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: 'Home', href: '/index.html' }, { label: 'Dashboard' }
+    ]);
+    document.getElementById('recent').innerHTML = FixiUI.recentProvidersHtml();
+    (async () => {
+      const list = document.getElementById('list');
+      list.innerHTML = FixiUI.skeletonCards(2);
+      try {
+        const rows = await FixiApi.get('/enquiries/mine');
+        if (!rows.length) {
+          list.innerHTML = `<div class="empty"><p>No enquiries yet.</p>
+            <p class="help">Browsing does not require an enquiry. When you are ready, open a provider and send one.</p>
+            <a class="btn btn-primary" href="/pages/customer/browse.html">Browse services</a></div>`;
+          return;
+        }
+        list.innerHTML = rows.map(e => `
+          <article class="panel row" style="justify-content:space-between;align-items:center">
+            <div>
+              <strong>${FixiUI.escapeHtml(e.title)}</strong>
+              <p class="muted" style="margin:.35rem 0">${FixiUI.escapeHtml(e.providerName)}</p>
+              ${FixiUI.statusChip(e.status)}
+            </div>
+            <a class="btn btn-primary" href="/pages/customer/track.html?id=${e.id}">Track status</a>
+          </article>`).join('');
+      } catch (e) {
+        list.innerHTML = `<div class="empty"><p>Could not load enquiries.</p><p class="error-text">${FixiUI.escapeHtml(e.message)}</p></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

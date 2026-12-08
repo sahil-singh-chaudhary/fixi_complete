@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join as Provider · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="auth-shell">
+    <form class="panel auth-card stack" id="form" style="width:min(560px,100%)">
+      <h1>Join FIXI as a provider</h1>
+      <p class="help">Multi-step registration. Documents are optional at signup; admin verifies before public listing.</p>
+      <div class="steps" aria-hidden="true"><div class="step-dot active" id="d1"></div><div class="step-dot" id="d2"></div><div class="step-dot" id="d3"></div></div>
+      <div id="step1" class="stack">
+        <div class="field"><label class="label" for="fullName">Your name</label><input class="input" id="fullName" required></div>
+        <div class="field"><label class="label" for="email">Email</label><input class="input" id="email" type="text" inputmode="email" autocomplete="email" required></div>
+        <div id="phone-mount"></div>
+        <div class="field"><label class="label" for="password">Password</label><input class="input" id="password" type="password" minlength="6" required></div>
+        <button type="button" class="btn btn-primary" id="to2">Continue</button>
+      </div>
+      <div id="step2" class="stack" hidden>
+        <div class="field"><label class="label" for="businessName">Business name</label><input class="input" id="businessName" required></div>
+        <div class="field"><label class="label" for="bio">Bio</label><textarea class="textarea" id="bio"></textarea></div>
+        <div id="location-mount"></div>
+        <div class="row"><button type="button" class="btn btn-ghost" id="back1">Back</button><button type="button" class="btn btn-primary" id="to3">Continue</button></div>
+      </div>
+      <div id="step3" class="stack" hidden>
+        <div class="field"><label class="label" for="experienceYears">Years of experience</label><input class="input" id="experienceYears"></div>
+        <div class="field"><label class="label" for="startingPrice">Starting price (₹)</label><input class="input" id="startingPrice" type="number" min="0" step="1"></div>
+        <div class="field"><label class="label">Service categories</label><div id="cats" class="stack"></div></div>
+        <div class="field"><label class="label" for="serviceAreaNote">Service area note</label><input class="input" id="serviceAreaNote"></div>
+        <p class="help">You will appear as Pending until an admin verifies you. No fake verification badges.</p>
+        <p class="error-text" id="err" hidden></p>
+        <div class="row"><button type="button" class="btn btn-ghost" id="back2">Back</button><button class="btn btn-primary" type="submit">Submit registration</button></div>
+      </div>
+    </form>
+  </main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (FixiAuth.isProviderAccount()) {
+      location.replace('/pages/provider/dashboard.html');
+      throw '';
+    }
+    document.getElementById('phone-mount').innerHTML = FixiUI.phoneFieldHtml({ id: 'phone', value: '', startReadonly: false });
+    document.getElementById('location-mount').innerHTML = FixiUI.locationFieldsHtml({});
+    FixiUI.bindPhoneField(document.getElementById('form'));
+    FixiUI.bindLocationDetect(document.getElementById('form'));
+    function show(n) {
+      [1,2,3].forEach(i => {
+        document.getElementById('step'+i).hidden = i !== n;
+        document.getElementById('d'+i).classList.toggle('active', i <= n);
+      });
+    }
+    to2.onclick = () => {
+      try {
+        FixiUI.readValidatedEmail('email');
+        FixiUI.readValidatedPhone('phone', { allowBlank: true });
+      } catch (ex) {
+        FixiUI.toast(ex.message, 'error');
+        return;
+      }
+      if (fullName.value && email.value && password.value) show(2);
+    };
+    to3.onclick = () => { if (businessName.value) show(3); };
+    back1.onclick = () => show(1);
+    back2.onclick = () => show(2);
+    FixiApi.get('/categories').then(cats => {
+      document.getElementById('cats').innerHTML = cats.map(c => `
+        <label><input type="checkbox" name="cat" value="${c.id}"> ${FixiUI.escapeHtml(FixiI18n.catName(c))}</label>`).join('');
+    });
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const categoryIds = [...document.querySelectorAll('input[name=cat]:checked')].map(x => Number(x.value));
+      try {
+        const emailVal = FixiUI.readValidatedEmail('email');
+        const phoneVal = FixiUI.readValidatedPhone('phone', { allowBlank: true });
+        const auth = await FixiApi.post('/auth/register/provider', {
+          fullName: fullName.value, email: emailVal, phone: phoneVal, password: password.value,
+          businessName: businessName.value, bio: bio.value, city: city.value, pinCode: pinCode.value,
+          addressLine: addressLine.value, experienceYears: experienceYears.value,
+          startingPrice: startingPrice.value ? Number(startingPrice.value) : null,
+          categoryIds, serviceAreaNote: serviceAreaNote.value,
+          latitude: FixiUI.readHiddenCoord('latitude'),
+          longitude: FixiUI.readHiddenCoord('longitude')
+        });
+        FixiAuth.saveSession(auth);
+        FixiUI.toast('Registered — pending verification', 'success');
+        location.href = '/pages/provider/dashboard.html';
+      } catch (ex) { err.hidden = false; err.textContent = ex.message; }
+    });
+  </script>
+</body>
+</html>

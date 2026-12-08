@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Provider · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section provider-profile-page"><div class="container"><div id="crumbs"></div><div id="content"><p class="muted" data-i18n="loading">Loading…</p></div></div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    const id = FixiUI.params().get('id');
+    async function load() {
+      const box = document.getElementById('content');
+      try {
+        let geoQs = '';
+        try {
+          const geo = JSON.parse(sessionStorage.getItem('fixi_geo') || 'null');
+          if (geo && geo.lat != null && geo.lon != null) geoQs = `?lat=${geo.lat}&lon=${geo.lon}`;
+        } catch (_) {}
+        const p = await FixiApi.get('/providers/' + id + geoQs);
+        document.title = p.businessName + ' · FIXI';
+        const rating = p.averageRating != null ? p.averageRating.toFixed(1) : '—';
+        const distLabel = FixiUI.formatApproxDistance(p.distanceKm, { unavailable: true });
+        FixiUI.rememberViewedProvider(p);
+        FixiUI.setJourneyStep('pros');
+        const backBrowse = FixiUI.browseUrlFromContext();
+        document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+          { label: FixiI18n.t('nav_home'), href: '/index.html' },
+          { label: FixiI18n.t('nav_find'), href: backBrowse },
+          { label: p.businessName }
+        ]);
+        const me = FixiAuth.user();
+        const ownListing = !!(me && (
+          (FixiAuth.isProviderAccount() && FixiAuth.providerProfileId() === Number(p.id))
+          || (p.ownerUserId != null && Number(p.ownerUserId) === Number(me.userId))
+        ));
+        const phone = (p.phone || '').trim();
+        const phoneBlock = phone
+          ? `<p class="profile-phone-row">
+               <span class="profile-label" data-i18n="phone">Phone</span>
+               <a class="profile-phone" href="tel:${FixiUI.escapeHtml(phone)}" id="profile-phone">${FixiUI.escapeHtml(phone)}</a>
+               <span class="muted">(${FixiUI.escapeHtml(FixiUI.maskPhone(phone))})</span>
+             </p>`
+          : `<p class="muted"><span class="profile-label" data-i18n="phone">Phone</span> — <span data-i18n="phone_not_listed">Not listed</span></p>`;
+
+        const services = (p.services || []);
+        const servicesHtml = services.length
+          ? `<ul class="service-list" role="list">${services.map(s => `
+              <li class="service-row">
+                <span class="service-name">${FixiUI.escapeHtml(FixiI18n.lang() === 'hi' ? (s.categoryNameHi || s.categoryNameEn) : s.categoryNameEn)}</span>
+                <span class="service-price">${FixiUI.money(s.basePrice)}</span>
+              </li>`).join('')}</ul>`
+          : `<p class="muted">${FixiI18n.t('no_services')}</p>`;
+
+        const reviews = p.reviews || [];
+        const reviewsHtml = reviews.length
+          ? reviews.map(r => `
+              <article class="review-item">
+                <div class="review-meta"><strong>${r.rating}★</strong> · ${FixiUI.escapeHtml(r.customerName)} ${FixiUI.trustChip('review')}</div>
+                <p class="review-body">${FixiUI.escapeHtml(r.comment || '')}</p>
+              </article>`).join('')
+          : `<p class="muted">${FixiI18n.t('no_reviews_honest')}</p>`;
+
+        const placeLine = [
+          p.city || '',
+          p.addressLine || '',
+          p.pinCode || '',
+          distLabel
+        ].filter(Boolean).join(' · ');
+
+        box.innerHTML = `
+          <header class="profile-hero">
+            <div class="profile-hero-copy">
+              <h1 class="section-title profile-title">${FixiUI.escapeHtml(p.businessName)}</h1>
+              <p class="profile-place">${FixiUI.escapeHtml(placeLine)}</p>
+              ${distLabel ? `<p class="help">${FixiI18n.t('map_help')}</p>` : (p.latitude == null ? `<p class="help">${FixiI18n.t('map_no_coords')}</p>` : '')}
+              ${phoneBlock}
+              <div class="meta-row profile-trust">
+                ${p.verificationStatus === 'APPROVED' ? FixiUI.trustChip('verified') : `<span class="badge badge-pending">${FixiI18n.t('pending')}</span>`}
+                ${FixiUI.trustChip('provider')}
+                ${(p.reviewCount || 0) ? FixiUI.trustChip('review') : ''}
+                ${p.availableNow ? `<span class="badge badge-avail">${FixiI18n.t('available_only')}</span>` : ''}
+                <span class="badge">${rating}★ · ${p.reviewCount || 0} ${FixiI18n.t('reviews')}</span>
+              </div>
+              <p class="help profile-help">${FixiI18n.t('price_review_help')}</p>
+            </div>
+            <aside class="profile-actions stack">
+              <p class="price">${FixiI18n.t('starting')} ${FixiUI.money(p.startingPrice)}</p>
+              <div class="row profile-cta" style="flex-wrap:wrap">
+                ${ownListing
+                  ? `<a class="btn btn-primary" href="/pages/provider/dashboard.html">${FixiUI.escapeHtml(FixiUI.providerCtaLabel())}</a>
+                     <p class="help" style="flex-basis:100%;margin:0">This is your listing — you cannot send or accept an enquiry to yourself.</p>`
+                  : `<a class="btn btn-primary" id="enquire-link" href="/pages/customer/enquiry.html?providerId=${p.id}" data-i18n="enquire">Send enquiry</a>`}
+                <button type="button" class="btn btn-secondary" id="call-btn" data-i18n="call">Call</button>
+                <button type="button" class="btn btn-ghost" data-compare="${p.id}" data-i18n="compare">Compare</button>
+                ${ownListing ? '' : `<button type="button" class="btn btn-ghost" id="fav-btn" data-i18n="favourite">Favourite</button>`}
+              </div>
+              <a class="btn btn-ghost" href="${backBrowse}" data-i18n="back_to_results">Back to results</a>
+              <p class="help">${FixiI18n.t('call_help')}</p>
+            </aside>
+          </header>
+
+          <div class="profile-grid">
+            <section class="panel profile-section" aria-labelledby="about-heading">
+              <h2 id="about-heading"><span data-i18n="about">About</span> ${FixiUI.trustChip('provider')}</h2>
+              <p class="profile-bio">${FixiUI.escapeHtml(p.bio || '—')}</p>
+              <dl class="profile-facts">
+                <div><dt data-i18n="experience">Experience</dt><dd>${FixiUI.escapeHtml(p.experienceYears || '—')} ${FixiI18n.t('years')}</dd></div>
+                <div><dt data-i18n="service_area">Service area</dt><dd>${FixiUI.escapeHtml(p.serviceAreaNote || '—')}</dd></div>
+              </dl>
+            </section>
+
+            <section class="panel profile-section" aria-labelledby="services-heading">
+              <h2 id="services-heading" data-i18n="services">Services</h2>
+              ${servicesHtml}
+              <h3 id="hours-heading" class="profile-subhead" data-i18n="schedule_heading">Weekly hours</h3>
+              <p class="help schedule-hint">${FixiI18n.t('availability')} · ${FixiI18n.t('trust_provider')}</p>
+              ${FixiUI.formatSchedule(p.availability)}
+            </section>
+          </div>
+
+          <section class="panel profile-section profile-reviews" aria-labelledby="reviews-heading">
+            <h2 id="reviews-heading">${FixiI18n.t('reviews')} ${FixiUI.trustChip('review')}</h2>
+            ${reviewsHtml}
+          </section>`;
+
+        const enquireLink = document.getElementById('enquire-link');
+        if (enquireLink) enquireLink.addEventListener('click', () => {
+          FixiUI.saveJourney({ providerId: p.id, step: 'contact' });
+        });
+        document.getElementById('call-btn').addEventListener('click', () => {
+          FixiUI.showCallDialog({
+            phone,
+            businessName: p.businessName,
+            providerId: p.id,
+            onCall: async () => {
+              if (FixiAuth.isLoggedIn() && FixiAuth.roleOf() === 'CUSTOMER') {
+                try { await FixiApi.post('/enquiries/contact/' + p.id, { type: 'CALL' }); } catch (_) {}
+              }
+            }
+          });
+        });
+        const favBtn = document.getElementById('fav-btn');
+        if (favBtn) favBtn.addEventListener('click', async () => {
+          if (!FixiAuth.isLoggedIn()) { location.href = '/pages/customer/login.html'; return; }
+          try {
+            await FixiApi.post('/favourites/' + p.id);
+            FixiUI.toast('Saved', 'success');
+          } catch (e) { FixiUI.toast(e.message, 'error'); }
+        });
+        FixiI18n.apply(box);
+      } catch (e) {
+        box.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('error_generic'),
+          help: e.message,
+          actionLabel: FixiI18n.t('nav_find'),
+          actionHref: FixiUI.browseUrlFromContext()
+        });
+      }
+    }
+    if (!id) location.href = '/pages/customer/browse.html';
+    else load();
+  </script>
+</body>
+</html>

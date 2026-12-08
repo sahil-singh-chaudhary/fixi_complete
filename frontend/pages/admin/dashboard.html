@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container">
+    <div id="crumbs"></div>
+    <h1 class="section-title">Admin dashboard</h1>
+    <p class="section-lead">Power-user surface: jump to one section, then act. Verification status is always labeled — never silent.</p>
+    <div id="stats" class="provider-grid" aria-live="polite"></div>
+    <nav class="row" style="margin:1rem 0;flex-wrap:wrap" aria-label="Admin sections">
+      <a class="btn btn-ghost" href="#providers">Providers</a>
+      <a class="btn btn-ghost" href="#users">Users</a>
+      <a class="btn btn-ghost" href="#categories">Categories</a>
+      <a class="btn btn-ghost" href="#products">Products</a>
+      <a class="btn btn-ghost" href="#orders">Orders</a>
+      <a class="btn btn-ghost" href="#reviews">Reviews</a>
+      <a class="btn btn-ghost" href="#reports">Reports</a>
+    </nav>
+
+    <section id="providers" class="panel" style="margin-bottom:1rem">
+      <h2>Provider verification</h2>
+      <p class="help">Approve only after checks. Public listings show “Verified by FIXI admin” — never a fake badge.</p>
+      <div id="prov" class="stack"></div>
+    </section>
+    <section id="users" class="panel" style="margin-bottom:1rem">
+      <h2>Users</h2>
+      <div style="overflow:auto"><table class="table" id="users-table"></table></div>
+    </section>
+    <section id="categories" class="panel" style="margin-bottom:1rem">
+      <h2>Service categories</h2>
+      <form id="cat-form" class="row">
+        <input class="input" name="slug" placeholder="slug" required style="max-width:120px">
+        <input class="input" name="nameEn" placeholder="Name EN" required>
+        <input class="input" name="nameHi" placeholder="Name HI" required>
+        <button class="btn btn-primary" type="submit">Add</button>
+      </form>
+      <div id="cat-list" class="stack" style="margin-top:.75rem"></div>
+    </section>
+    <section id="products" class="panel" style="margin-bottom:1rem">
+      <h2>Products</h2>
+      <form id="prod-form" class="stack">
+        <div class="row">
+          <select class="select" id="prodCat" style="max-width:200px"></select>
+          <input class="input" id="prodName" placeholder="Name EN" required>
+          <input class="input" id="prodPrice" type="number" placeholder="Price" required style="max-width:120px">
+          <input class="input" id="prodStock" type="number" placeholder="Stock" required style="max-width:100px">
+          <button class="btn btn-primary" type="submit">Add product</button>
+        </div>
+      </form>
+      <div id="prod-list" class="stack" style="margin-top:.75rem"></div>
+    </section>
+    <section id="orders" class="panel" style="margin-bottom:1rem">
+      <h2>Orders</h2>
+      <div id="order-list" class="stack"></div>
+    </section>
+    <section id="reviews" class="panel" style="margin-bottom:1rem">
+      <h2>Reviews</h2>
+      <div id="review-list" class="stack"></div>
+    </section>
+    <section id="reports" class="panel">
+      <h2>Reports</h2>
+      <div id="report-list" class="stack"></div>
+    </section>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      {label:'Home', href:'/index.html'},
+      {label:'Admin'}
+    ]);
+    if (!FixiAuth.requireRole(['ADMIN'], '/pages/admin/login.html')) throw '';
+
+    async function boot() {
+      document.getElementById('stats').innerHTML = FixiUI.skeletonCards(4);
+      const s = await FixiApi.get('/admin/stats');
+      document.getElementById('stats').innerHTML = [
+        ['Users', s.users], ['Customers', s.customers], ['Providers', s.providers],
+        ['Pending verify', s.pendingVerifications], ['Enquiries', s.enquiries],
+        ['Products', s.products], ['Orders', s.orders], ['Reviews', s.reviews]
+      ].map(([k,v]) => `<div class="panel"><div class="muted">${k}</div><strong style="font-size:1.6rem">${v}</strong></div>`).join('');
+
+      const providers = await FixiApi.get('/admin/providers');
+      document.getElementById('prov').innerHTML = providers.map(p => `
+        <article class="row panel" style="justify-content:space-between;flex-wrap:wrap;gap:.75rem">
+          <div><strong>${FixiUI.escapeHtml(p.businessName)}</strong>
+            <p class="muted">${FixiUI.escapeHtml(p.email)}</p>
+            <p>${FixiUI.statusChip(p.verificationStatus)}${p.verificationStatus === 'APPROVED' ? ' ' + FixiUI.trustChip('verified') : ''}</p></div>
+          <div class="row">
+            ${p.verificationStatus !== 'APPROVED' ? `<button class="btn btn-primary" data-verify="${p.id}" data-approve="true">Approve</button>` : ''}
+            ${p.verificationStatus !== 'REJECTED' ? `<button class="btn btn-secondary" data-verify="${p.id}" data-approve="false">Reject</button>` : ''}
+          </div>
+        </article>`).join('') || '<p class="muted">No providers yet.</p>';
+
+      const users = await FixiApi.get('/admin/users');
+      document.getElementById('users-table').innerHTML = `<thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th></th></tr></thead>` +
+        users.map(u => `<tr><td>${FixiUI.escapeHtml(u.fullName)}</td><td>${FixiUI.escapeHtml(u.email)}</td><td>${u.role}</td><td>${u.active}</td>
+          <td><button class="btn btn-ghost" data-user="${u.id}" data-active="${!u.active}">${u.active?'Disable':'Enable'}</button></td></tr>`).join('');
+
+      const cats = await FixiApi.get('/categories');
+      document.getElementById('cat-list').innerHTML = cats.map(c => `<div>${c.id}. ${FixiUI.escapeHtml(c.nameEn)} / ${FixiUI.escapeHtml(c.nameHi)} (${c.slug})</div>`).join('');
+
+      const pcats = await FixiApi.get('/product-categories');
+      prodCat.innerHTML = pcats.map(c => `<option value="${c.id}">${FixiUI.escapeHtml(c.nameEn)}</option>`).join('');
+      const products = await FixiApi.get('/products');
+      document.getElementById('prod-list').innerHTML = products.map(p => `<div class="row" style="justify-content:space-between"><span>${FixiUI.escapeHtml(p.nameEn)} · ${FixiUI.money(p.price)} · stock ${p.stockQty}</span></div>`).join('');
+
+      const orders = await FixiApi.get('/admin/orders');
+      document.getElementById('order-list').innerHTML = orders.map(o => `
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:.5rem">
+          <span>${o.orderNumber} · ${FixiUI.money(o.totalAmount)} · ${FixiUI.statusChip(o.status)}
+            <span class="trust-chip trust-demo">${FixiUI.escapeHtml(o.paymentLabel || 'Demo')}</span></span>
+          <label class="sr-only" for="ord-${o.id}">Status for ${o.orderNumber}</label>
+          <select id="ord-${o.id}" data-order="${o.id}" class="select" style="width:auto" aria-label="Order status">
+            ${['PLACED','CONFIRMED','PACKED','SHIPPED','DELIVERED','CANCELLED'].map(s => `<option ${o.status===s?'selected':''}>${s}</option>`).join('')}
+          </select>
+        </div>`).join('') || '<p class="muted">No orders</p>';
+
+      const reviews = await FixiApi.get('/admin/reviews');
+      document.getElementById('review-list').innerHTML = reviews.map(r => `
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:.5rem">
+          <span><span class="trust-chip trust-review">Customer review</span> ${r.rating}★ ${FixiUI.escapeHtml(r.customerName)} — ${FixiUI.escapeHtml(r.comment||'')}</span>
+          <button class="btn btn-ghost" data-hide-review="${r.id}" type="button">Hide</button>
+        </div>`).join('') || '<p class="muted">No reviews</p>';
+
+      const reports = await FixiApi.get('/admin/reports');
+      document.getElementById('report-list').innerHTML = reports.length ? reports.map(r => `<div>${r.id}: ${FixiUI.escapeHtml(r.reason)} (${r.status})</div>`).join('') : '<p class="muted">No open reports</p>';
+    }
+
+    document.body.addEventListener('click', async (e) => {
+      const v = e.target.closest('[data-verify]');
+      if (v) {
+        const approve = v.dataset.approve === 'true';
+        if (!confirm(approve ? 'Approve this provider for public Verified listing?' : 'Reject this provider verification?')) return;
+        FixiUI.setBusy(v, true, approve ? 'Approving…' : 'Rejecting…');
+        try {
+          await FixiApi.post('/admin/providers/' + v.dataset.verify + '/verify', { approve, notes: 'Reviewed in admin UI' });
+          FixiUI.toast('Provider updated', 'success'); boot();
+        } catch (ex) { FixiUI.toast(ex.message, 'error'); FixiUI.setBusy(v, false); }
+      }
+      const u = e.target.closest('[data-user]');
+      if (u) {
+        await FixiApi.patch('/admin/users/' + u.dataset.user + '/active', { active: u.dataset.active === 'true' });
+        boot();
+      }
+      const h = e.target.closest('[data-hide-review]');
+      if (h) {
+        await FixiApi.patch('/admin/reviews/' + h.dataset.hideReview + '/visibility', { visible: false });
+        FixiUI.toast('Review hidden', 'success'); boot();
+      }
+    });
+    document.body.addEventListener('change', async (e) => {
+      const o = e.target.closest('[data-order]');
+      if (o) {
+        await FixiApi.patch('/admin/orders/' + o.dataset.order + '/status', { status: o.value });
+        FixiUI.toast('Order updated', 'success');
+      }
+    });
+    document.getElementById('cat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      await FixiApi.post('/admin/categories', {
+        slug: fd.get('slug'), nameEn: fd.get('nameEn'), nameHi: fd.get('nameHi'),
+        descriptionEn: fd.get('nameEn'), descriptionHi: fd.get('nameHi'), iconKey: 'wrench', sortOrder: 99, active: true
+      });
+      e.target.reset(); boot();
+    });
+    document.getElementById('prod-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await FixiApi.post('/admin/products', {
+        categoryId: Number(prodCat.value), nameEn: prodName.value, nameHi: prodName.value,
+        price: Number(prodPrice.value), stockQty: Number(prodStock.value), unitLabel: 'piece', active: true
+      });
+      e.target.reset(); boot();
+    });
+
+    boot().catch(e => FixiUI.toast(e.message, 'error'));
+  </script>
+</body>
+</html>

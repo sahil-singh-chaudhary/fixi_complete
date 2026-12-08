@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My account · Provider · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container" style="max-width:720px">
+    <div id="crumbs"></div>
+    <h1 class="section-title" data-i18n="account_title">My account</h1>
+    <p class="section-lead">View and edit your provider account, business profile, and weekly hours.</p>
+    <form class="panel stack" id="form" aria-live="polite">
+      <p class="muted" data-i18n="loading">Loading…</p>
+    </form>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/a11y.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['PROVIDER'], '/pages/provider/login.html')) throw '';
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: 'Home', href: '/index.html' },
+      { label: 'Provider dashboard', href: '/pages/provider/dashboard.html' },
+      { label: FixiI18n.t('account_title') }
+    ]);
+
+    (async () => {
+      const form = document.getElementById('form');
+      try {
+        const p = await FixiApi.get('/provider/profile');
+        form.innerHTML = `
+          <div>${FixiUI.statusChip(p.verificationStatus)}</div>
+          ${FixiUI.verificationNext(p.verificationStatus)}
+          <h2 class="profile-subhead">Contact</h2>
+          <div class="field"><label class="label" for="fullName">Your name</label>
+            <input class="input" id="fullName" required value="${FixiUI.escapeHtml(p.fullName || '')}"></div>
+          <div class="field"><label class="label" for="email">Email</label>
+            <input class="input" id="email" type="text" inputmode="email" autocomplete="email" required value="${FixiUI.escapeHtml(p.email || '')}">
+            <p class="help">${FixiI18n.t('account_email_help')}</p></div>
+          ${FixiUI.phoneFieldHtml({ id: 'phone', value: p.phone || '', startReadonly: true })}
+
+          <h2 class="profile-subhead">Business</h2>
+          <div class="field"><label class="label" for="businessName">Business name</label>
+            <input class="input" id="businessName" required value="${FixiUI.escapeHtml(p.businessName || '')}"></div>
+          <div class="field"><label class="label" for="bio">Bio</label>
+            <textarea class="textarea" id="bio">${FixiUI.escapeHtml(p.bio || '')}</textarea></div>
+          ${FixiUI.locationFieldsHtml({
+            addressLine: p.addressLine || '',
+            city: p.city || '',
+            pinCode: p.pinCode || '',
+            latitude: p.latitude,
+            longitude: p.longitude
+          })}
+          <div class="field"><label class="label" for="experienceYears">Experience years</label>
+            <input class="input" id="experienceYears" value="${FixiUI.escapeHtml(p.experienceYears || '')}"></div>
+          <div class="field"><label class="label" for="startingPrice">Starting price (₹)</label>
+            <input class="input" id="startingPrice" type="number" min="0" step="1" value="${p.startingPrice != null ? p.startingPrice : ''}"></div>
+          <div class="field"><label class="label" for="serviceAreaNote">Service area</label>
+            <input class="input" id="serviceAreaNote" value="${FixiUI.escapeHtml(p.serviceAreaNote || '')}"></div>
+
+          <h2 class="profile-subhead">Weekday availability (Mon–Sat)</h2>
+          <div id="slots" class="stack"></div>
+          <p class="error-text" id="err" hidden></p>
+          <div class="row" style="flex-wrap:wrap">
+            <button class="btn btn-primary" type="submit">Save account</button>
+            <a class="btn btn-ghost" href="/pages/provider/dashboard.html">Back to dashboard</a>
+          </div>`;
+
+        FixiUI.bindPhoneField(form);
+        FixiUI.bindLocationDetect(form);
+
+        const existing = Object.fromEntries((p.availability || []).map(a => [a.dayOfWeek, a]));
+        document.getElementById('slots').innerHTML = [1, 2, 3, 4, 5, 6].map(d => {
+          const a = existing[d] || { startTime: '09:00', endTime: '18:00', available: true };
+          return `<label class="row schedule-edit-row"><span class="schedule-day">${FixiI18n.weekdayName(d)}</span>
+            <input type="checkbox" data-day="${d}" data-field="available" ${a.available ? 'checked' : ''} aria-label="Open ${FixiI18n.weekdayName(d)}">
+            <input class="input" style="max-width:110px" data-day="${d}" data-field="startTime" value="${FixiUI.escapeHtml(a.startTime || '09:00')}" aria-label="Start ${FixiI18n.weekdayName(d)}">
+            <input class="input" style="max-width:110px" data-day="${d}" data-field="endTime" value="${FixiUI.escapeHtml(a.endTime || '18:00')}" aria-label="End ${FixiI18n.weekdayName(d)}">
+          </label>`;
+        }).join('');
+
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const err = document.getElementById('err');
+          err.hidden = true;
+          const btn = form.querySelector('[type=submit]');
+          FixiUI.setBusy(btn, true, 'Saving…');
+          try {
+            const emailVal = FixiUI.readValidatedEmail('email');
+            const phoneVal = FixiUI.readValidatedPhone('phone', { allowBlank: true });
+            await FixiApi.put('/provider/profile', {
+              fullName: fullName.value,
+              email: emailVal,
+              phone: phoneVal,
+              businessName: businessName.value,
+              bio: bio.value,
+              city: city.value,
+              pinCode: pinCode.value,
+              addressLine: addressLine.value,
+              experienceYears: experienceYears.value,
+              startingPrice: startingPrice.value !== '' ? Number(startingPrice.value) : null,
+              serviceAreaNote: serviceAreaNote.value,
+              latitude: FixiUI.readHiddenCoord('latitude'),
+              longitude: FixiUI.readHiddenCoord('longitude')
+            });
+            const slots = [1, 2, 3, 4, 5, 6].map(d => ({
+              dayOfWeek: d,
+              available: form.querySelector(`[data-day="${d}"][data-field="available"]`).checked,
+              startTime: form.querySelector(`[data-day="${d}"][data-field="startTime"]`).value,
+              endTime: form.querySelector(`[data-day="${d}"][data-field="endTime"]`).value
+            }));
+            await FixiApi.put('/provider/availability', slots);
+            await FixiAuth.refreshMe();
+            FixiUI.syncProviderCtas();
+            FixiUI.toast(FixiI18n.t('account_saved'), 'success');
+            email.value = emailVal;
+            phone.value = FixiUI.normalizePhoneDigits(phoneVal || '');
+            phone.readOnly = true;
+            const editBtn = form.querySelector('[data-phone-edit]');
+            if (editBtn) editBtn.hidden = false;
+          } catch (ex) {
+            err.textContent = ex.message || 'Could not save';
+            err.hidden = false;
+            FixiUI.toast(ex.message || 'Could not save', 'error');
+          } finally {
+            FixiUI.setBusy(btn, false);
+          }
+        });
+      } catch (e) {
+        form.innerHTML = `<div class="empty"><p>${FixiUI.escapeHtml(e.message)}</p>
+          <a class="btn btn-primary" href="/pages/provider/dashboard.html">Back</a></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

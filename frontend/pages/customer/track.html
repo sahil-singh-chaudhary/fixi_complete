@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Track enquiry · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container inquiry-track">
+    <div id="crumbs"></div>
+    <div id="content" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['CUSTOMER','PROVIDER','ADMIN'])) throw '';
+    const id = FixiUI.params().get('id');
+    const isCustomer = FixiAuth.user()?.role === 'CUSTOMER';
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      {label:'Home', href:'/index.html'},
+      {label:'Dashboard', href: FixiAuth.dashboardFor(FixiAuth.user().role)},
+      {label:'Track enquiry'}
+    ]);
+
+    async function hydrateMedia(container) {
+      const blobs = [];
+      for (const el of container.querySelectorAll('[data-auth-src]')) {
+        try {
+          const url = await FixiApi.mediaBlobUrl(el.dataset.authSrc);
+          el.src = url;
+          el.hidden = false;
+          if (el.tagName === 'IMG') blobs.push(url);
+        } catch { /* leave hidden */ }
+      }
+      return blobs;
+    }
+
+    (async () => {
+      const box = document.getElementById('content');
+      box.innerHTML = FixiUI.skeletonCards(3);
+      try {
+        const e = await FixiApi.get('/enquiries/' + id);
+        const estimates = await FixiApi.get('/enquiries/' + id + '/estimates').catch(() => []);
+        const materials = await FixiApi.get('/enquiries/' + id + '/materials').catch(() => []);
+        const canDeclineEstimate = isCustomer && e.status === 'ESTIMATE_SENT';
+        const pendingMats = materials.filter(m => (m.customerDecision || 'PENDING') === 'PENDING' || m.customerDecision === 'ACCEPTED');
+
+        box.innerHTML = `
+          <header class="inquiry-header">
+            <h1 class="section-title">${FixiUI.escapeHtml(e.title)}</h1>
+            <p class="section-lead">Status stays visible so you always know where the job stands.</p>
+            <p class="inquiry-meta">${FixiUI.statusChip(e.status)} <span class="muted">${FixiUI.escapeHtml(e.providerName || '')}</span>
+              ${e.categoryName ? `<span class="badge">${FixiUI.escapeHtml(e.categoryName)}</span>` : ''}</p>
+          </header>
+          <section class="panel"><h2>Description</h2><p class="inquiry-body">${FixiUI.escapeHtml(e.description)}</p>
+            ${e.providerResponse ? `<p><strong>Provider:</strong> ${FixiUI.escapeHtml(e.providerResponse)}</p>` : ''}
+          </section>
+          <section class="panel" style="margin-top:1rem"><h2>Status timeline</h2>
+            <ul class="timeline">${(e.timeline||[]).map(t => `<li>${FixiUI.statusChip(t.toStatus)}<br><span class="muted">${new Date(t.changedAt).toLocaleString()}</span><br>${FixiUI.escapeHtml(t.note||'')}</li>`).join('') || '<li>No history yet</li>'}</ul>
+          </section>
+          <section class="panel" style="margin-top:1rem"><h2>Media</h2>
+            ${(e.audio||[]).map(a => `<audio controls data-auth-src="${FixiUI.escapeHtml(a.url)}" style="width:100%;margin-bottom:.5rem" hidden></audio>`).join('')}
+            <div class="enquiry-media-grid">${(e.images||[]).map((i, idx) =>
+              `<button type="button" class="enquiry-media-thumb" data-photo-index="${idx}" aria-label="Open photo ${idx + 1}">
+                <img data-auth-src="${FixiUI.escapeHtml(i.url)}" alt="${FixiUI.escapeHtml(i.caption||'photo')}" hidden>
+              </button>`
+            ).join('')}</div>
+            ${(!(e.audio||[]).length && !(e.images||[]).length) ? '<p class="muted">No media attached.</p>' : ''}
+          </section>
+          <section class="panel" style="margin-top:1rem"><h2>Estimates</h2>
+            ${estimates.length ? estimates.map((x, i) => `<article class="review-item"><p><strong>${i === 0 ? 'Latest' : 'Earlier'}</strong> · Labour ${FixiUI.money(x.labourCost)} + Materials ${FixiUI.money(x.materialsCost)} = <strong>${FixiUI.money(x.totalCost)}</strong></p><p class="muted">${FixiUI.escapeHtml(x.notes||'')}</p></article>`).join('') : '<p class="muted">No estimate yet.</p>'}
+            ${canDeclineEstimate ? `<div class="row action-row" style="margin-top:.75rem">
+              <button type="button" class="btn btn-secondary" id="decline-estimate-btn">${FixiI18n.t('decline_estimate')}</button>
+              <p class="help" style="margin:0">Declines the price offer only — the enquiry stays open for a revised estimate. This is not the same as the provider declining the inquiry.</p>
+            </div>` : ''}
+            ${e.status === 'ESTIMATE_DECLINED' ? `<p class="help" role="status">You declined the last estimate. Waiting for the provider to revise.</p>` : ''}
+          </section>
+          <section class="panel" style="margin-top:1rem"><h2>Suggested materials</h2>
+            ${materials.length ? `<ul class="service-list material-suggest-list">${materials.map(m => {
+              const decision = m.customerDecision || 'PENDING';
+              const pending = decision === 'PENDING' || decision === 'ACCEPTED';
+              const martHref = m.martUrl || (m.productId
+                ? `/pages/customer/mart.html?productId=${m.productId}&enquiryId=${id}&suggestionId=${m.id}`
+                : '/pages/customer/mart.html');
+              return `<li class="material-suggest-item">
+                <div>
+                  <strong>${FixiUI.escapeHtml(m.productNameEn || m.materialName)}</strong>
+                  <p class="muted" style="margin:.25rem 0">× ${m.quantitySuggested}${m.unitPrice != null ? ' · ' + FixiUI.money(m.unitPrice) + ' each' : ''}</p>
+                  ${m.productDescriptionEn ? `<p class="help">${FixiUI.escapeHtml(m.productDescriptionEn)}</p>` : ''}
+                  ${m.notes ? `<p class="help">${FixiUI.escapeHtml(m.notes)}</p>` : ''}
+                </div>
+                <div class="material-suggest-actions">
+                  <span class="status-chip">${FixiUI.escapeHtml(FixiUI.materialDecisionLabel(decision))}</span>
+                  ${isCustomer && pending ? `
+                    <div class="row" style="flex-wrap:wrap;justify-content:flex-end">
+                      ${m.productId ? `<a class="btn btn-primary" href="${FixiUI.escapeHtml(martHref)}">${FixiI18n.t('buy_in_mart')}</a>` : ''}
+                      <button type="button" class="btn btn-secondary" data-mat-decision="WILL_BUY_MYSELF" data-mat-id="${m.id}">${FixiI18n.t('buy_myself')}</button>
+                      <button type="button" class="btn btn-ghost" data-mat-decision="ALREADY_HAVE" data-mat-id="${m.id}">✓ ${FixiI18n.t('already_have_this')}</button>
+                      <button type="button" class="btn btn-ghost" data-mat-decision="BOUGHT_LOCALLY" data-mat-id="${m.id}">✓ ${FixiI18n.t('bought_locally')}</button>
+                      <button type="button" class="btn btn-ghost" data-mat-decision="DECLINED" data-mat-id="${m.id}">Decline</button>
+                    </div>
+                    <p class="help">${FixiI18n.t('mat_local_help')}</p>` : ''}
+                  ${decision === 'MART_DEMO_CHECKOUT' ? `<p class="help">${FixiUI.trustChip('demo')} Demo checkout recorded — not a real payment.</p>` : ''}
+                </div>
+              </li>`;
+            }).join('')}</ul>` : '<p class="muted">None yet.</p>'}
+          </section>
+          ${e.status === 'COMPLETED' && isCustomer ? `
+          <section class="panel" style="margin-top:1rem"><h2>Leave a review <span class="trust-chip trust-review">Customer review</span></h2>
+            <form id="review" class="stack">
+              <label class="label" for="rating">Rating
+                <select class="select" id="rating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select>
+              </label>
+              <label class="label" for="comment">Comment
+                <textarea class="textarea" id="comment" placeholder="What went well?"></textarea>
+              </label>
+              <button class="btn btn-primary" type="submit">Submit review</button>
+            </form>
+          </section>` : ''}
+          ${isCustomer && !['COMPLETED','CANCELLED','REJECTED'].includes(e.status) ? `
+          <div class="row action-row" style="margin-top:1rem">
+            <button class="btn btn-secondary" id="cancel-btn" type="button">Cancel enquiry</button>
+          </div>` : ''}`;
+
+        const photoUrls = await hydrateMedia(box);
+        box.querySelectorAll('[data-photo-index]').forEach(btn => {
+          btn.addEventListener('click', () => FixiUI.openLightbox(photoUrls, Number(btn.dataset.photoIndex)));
+        });
+
+        box.querySelectorAll('[data-mat-decision]').forEach(btn => btn.addEventListener('click', async () => {
+          FixiUI.setBusy(btn, true, '…');
+          try {
+            await FixiApi.patch('/enquiries/' + id + '/materials/' + btn.dataset.matId + '/decision', {
+              decision: btn.dataset.matDecision
+            });
+            FixiUI.toast(FixiUI.materialDecisionLabel(btn.dataset.matDecision), 'success');
+            location.reload();
+          } catch (ex) { FixiUI.toast(ex.message, 'error'); FixiUI.setBusy(btn, false); }
+        }));
+
+        const review = document.getElementById('review');
+        if (review) review.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const btn = review.querySelector('[type=submit]');
+          FixiUI.setBusy(btn, true, 'Submitting…');
+          try {
+            await FixiApi.post('/enquiries/' + id + '/reviews', { rating: Number(rating.value), comment: comment.value });
+            FixiUI.toast('Thanks for your review', 'success');
+            location.reload();
+          } catch (ex) { FixiUI.toast(ex.message, 'error'); FixiUI.setBusy(btn, false); }
+        });
+
+        const declineEst = document.getElementById('decline-estimate-btn');
+        if (declineEst) declineEst.addEventListener('click', async () => {
+          if (!confirm(FixiI18n.t('decline_estimate_confirm'))) return;
+          FixiUI.setBusy(declineEst, true, '…');
+          try {
+            await FixiApi.patch('/enquiries/' + id + '/status', {
+              status: 'ESTIMATE_DECLINED',
+              note: 'Customer declined estimate — awaiting revision'
+            });
+            FixiUI.toast('Estimate declined — waiting for revision', 'success');
+            location.reload();
+          } catch (ex) {
+            FixiUI.toast(ex.message || 'Could not decline estimate', 'error');
+            FixiUI.setBusy(declineEst, false);
+          }
+        });
+
+        const cancelBtn = document.getElementById('cancel-btn');
+        if (cancelBtn) cancelBtn.addEventListener('click', async () => {
+          if (!id) { FixiUI.toast('Missing enquiry id', 'error'); return; }
+          if (['COMPLETED','CANCELLED','REJECTED'].includes(e.status)) {
+            FixiUI.toast('This enquiry cannot be cancelled from status ' + e.status, 'warning');
+            return;
+          }
+          if (!confirm('Cancel this enquiry? The provider will stop working on it.')) return;
+          FixiUI.setBusy(cancelBtn, true, 'Cancelling…');
+          try {
+            await FixiApi.patch('/enquiries/' + id + '/status', { status: 'CANCELLED', note: 'Cancelled by customer' });
+            FixiUI.toast('Enquiry cancelled', 'success'); location.reload();
+          } catch (ex) { FixiUI.toast(ex.message || 'Could not cancel this enquiry', 'error'); FixiUI.setBusy(cancelBtn, false); }
+        });
+      } catch (ex) { box.innerHTML = `<div class="empty"><p>${FixiUI.escapeHtml(ex.message)}</p><a class="btn btn-primary" href="/pages/customer/dashboard.html">Back to dashboard</a></div>`; }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cart · FIXI Mart</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container" style="max-width:800px">
+    <div id="crumbs"></div>
+    <h1 class="section-title" data-i18n="cart">Cart</h1>
+    <p id="demo-chip"></p>
+    <div id="cart" style="margin-top:1rem" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      {label:FixiI18n.t('nav_home'), href:'/index.html'},
+      {label:FixiI18n.t('nav_mart'), href:'/pages/customer/mart.html'},
+      {label:FixiI18n.t('cart')}
+    ]);
+    document.getElementById('demo-chip').innerHTML = FixiUI.trustChip('demo');
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+
+    async function render() {
+      const box = document.getElementById('cart');
+      box.innerHTML = FixiUI.skeletonCards(2);
+      try {
+        const cart = await FixiApi.get('/cart');
+        if (!cart.items.length) {
+          box.innerHTML = FixiUI.emptyState({
+            title: FixiI18n.t('empty'),
+            help: 'Add materials from Mart to practice checkout.',
+            actionLabel: FixiI18n.t('nav_mart'),
+            actionHref: '/pages/customer/mart.html'
+          });
+          return;
+        }
+        box.innerHTML = `
+          <div class="panel stack">${cart.items.map(i => `
+            <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.5rem">
+              <div>
+                <strong>${FixiUI.escapeHtml(i.nameEn)}</strong>
+                <p class="muted">${FixiUI.money(i.unitPrice)} ×
+                  <input class="input" type="number" min="0" max="${i.stockQty}" value="${i.quantity}" data-qty="${i.productId}" style="width:4.5rem;display:inline-block" aria-label="Quantity">
+                  = ${FixiUI.money(i.lineTotal)}
+                </p>
+                <p class="help">${(i.stockQty||0) <= 0 ? FixiI18n.t('out_of_stock') : FixiI18n.t('in_stock') + ' ' + (i.stockQty||'')}</p>
+              </div>
+              <button class="btn btn-ghost" type="button" data-remove="${i.productId}" data-i18n="remove">Remove</button>
+            </div>`).join('')}
+            <p class="price">Total ${FixiUI.money(cart.total)}</p>
+            <div class="row">
+              <a class="btn btn-ghost" href="/pages/customer/mart.html" data-i18n="continue_shopping">Continue shopping</a>
+              <a class="btn btn-primary" href="/pages/customer/checkout.html" data-i18n="proceed_checkout">Proceed to demo checkout</a>
+            </div>
+          </div>`;
+        FixiI18n.apply(box);
+        box.querySelectorAll('[data-qty]').forEach(inp => inp.addEventListener('change', async () => {
+          try {
+            await FixiApi.put('/cart/' + inp.dataset.qty, { quantity: Number(inp.value) });
+            FixiUI.toast(FixiI18n.t('cart_updated'), 'success');
+            render();
+          } catch (ex) { FixiUI.toast(ex.message, 'error'); }
+        }));
+        box.querySelectorAll('[data-remove]').forEach(btn => btn.addEventListener('click', async () => {
+          if (!confirm(FixiI18n.t('remove') + '?')) return;
+          try {
+            await FixiApi.del('/cart/' + btn.dataset.remove);
+            FixiUI.toast(FixiI18n.t('item_removed'), 'success');
+            render();
+          } catch (ex) { FixiUI.toast(ex.message, 'error'); }
+        }));
+      } catch (e) {
+        box.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('error_generic'),
+          help: e.message,
+          actionLabel: FixiI18n.t('try_again'),
+          actionId: 'retry'
+        });
+        document.getElementById('retry')?.addEventListener('click', render);
+      }
+    }
+    render();
+  </script>
+</body>
+</html>

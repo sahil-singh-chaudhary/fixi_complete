@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo checkout · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container" style="max-width:640px">
+    <div id="crumbs"></div>
+    <h1 class="section-title">Demo checkout</h1>
+    <p id="demo-chip"></p>
+    <div class="consent-banner" role="alert">
+      <strong data-i18n="demo_pay">Demo checkout — no real payment</strong>
+      <p class="help" style="margin:.35rem 0 0">You will confirm again before the order is placed. No card is charged.</p>
+    </div>
+    <div id="preview" class="panel" style="margin-bottom:1rem" aria-live="polite"></div>
+    <form class="panel stack" id="form">
+      <div class="field"><label class="label" for="shippingAddress">Shipping address</label><input class="input" id="shippingAddress" required autocomplete="street-address"></div>
+      <div class="field"><label class="label" for="city" data-i18n="city_placeholder">City</label><input class="input" id="city" required autocomplete="address-level2"></div>
+      <div class="field"><label class="label" for="pinCode">PIN</label><input class="input" id="pinCode" required autocomplete="postal-code"></div>
+      <p class="error-text" id="err" hidden role="alert"></p>
+      <div class="row">
+        <button class="btn btn-primary" type="submit" id="pay-btn" data-i18n="place_demo">Place demo order</button>
+        <a class="btn btn-ghost" href="/pages/customer/cart.html" data-i18n="cart">Cart</a>
+      </div>
+    </form>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    if (!FixiAuth.requireRole(['CUSTOMER'])) throw '';
+    document.getElementById('demo-chip').innerHTML = FixiUI.trustChip('demo');
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: FixiI18n.t('nav_mart'), href: '/pages/customer/mart.html' },
+      { label: FixiI18n.t('cart'), href: '/pages/customer/cart.html' },
+      { label: 'Checkout' }
+    ]);
+    const pref = FixiUI.loadLocationPref();
+    if (pref?.city) city.value = pref.city;
+
+    FixiApi.get('/cart').then(cart => {
+      if (!cart.items.length) {
+        preview.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('empty'),
+          actionLabel: FixiI18n.t('nav_mart'),
+          actionHref: '/pages/customer/mart.html'
+        });
+        document.getElementById('pay-btn').disabled = true;
+        return;
+      }
+      preview.innerHTML = `<strong>Order preview</strong>
+        <ul>${cart.items.map(i => `<li>${FixiUI.escapeHtml(i.nameEn)} × ${i.quantity}</li>`).join('')}</ul>
+        <p class="price">Total ${FixiUI.money(cart.total)}</p>`;
+    }).catch(() => {});
+
+    let placing = false;
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (placing) return;
+      err.hidden = true;
+      if (!confirm(FixiI18n.t('demo_confirm'))) return;
+      placing = true;
+      FixiUI.setBusy(document.getElementById('pay-btn'), true, '…');
+      try {
+        FixiUI.saveLocationPref(city.value);
+        let materialSuggestionIds = [];
+        try {
+          const link = JSON.parse(sessionStorage.getItem('fixi_mart_enquiry_link') || 'null');
+          if (link?.suggestionIds?.length) materialSuggestionIds = link.suggestionIds.map(Number);
+        } catch (_) {}
+        const order = await FixiApi.post('/orders/checkout', {
+          shippingAddress: shippingAddress.value,
+          city: city.value,
+          pinCode: pinCode.value,
+          materialSuggestionIds
+        });
+        sessionStorage.setItem('fixi_last_order', JSON.stringify(order));
+        sessionStorage.removeItem('fixi_mart_enquiry_link');
+        FixiUI.toast(FixiI18n.t('order_placed') + ' ' + order.orderNumber + ' (demo — not charged)', 'success');
+        location.href = '/pages/customer/order-confirm.html?id=' + order.id;
+      } catch (ex) {
+        err.hidden = false; err.textContent = ex.message;
+        FixiUI.toast(ex.message, 'error');
+        placing = false;
+        FixiUI.setBusy(document.getElementById('pay-btn'), false);
+      }
+    });
+    FixiI18n.apply(document.getElementById('main'));
+  </script>
+</body>
+</html>

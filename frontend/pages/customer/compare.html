@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare · FIXI</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/a11y.js"></script>
+</head>
+<body class="page-shell" data-shell="manual">
+  <div id="h"></div>
+  <main id="main" class="section"><div class="container">
+    <div id="crumbs"></div>
+    <h1 class="section-title" data-i18n="compare">Compare</h1>
+    <p class="section-lead">Up to 3 providers. Remove any column without losing your browse filters.</p>
+    <div class="row" style="margin-bottom:1rem;flex-wrap:wrap">
+      <a class="btn btn-primary" id="back-results" href="/pages/customer/browse.html" data-i18n="back_to_results">Back to results</a>
+      <button type="button" class="btn btn-ghost" id="clear-all" data-i18n="clear">Clear</button>
+    </div>
+    <div id="table-wrap" aria-live="polite"></div>
+  </div></main>
+  <div id="f"></div>
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sounds.js"></script>
+  <script src="/js/ui.js"></script>
+  <script>
+    document.getElementById('h').outerHTML = FixiUI.headerHtml();
+    document.getElementById('f').outerHTML = FixiUI.footerHtml();
+    FixiUI.mountChrome();
+    FixiUI.setJourneyStep('pros');
+    const backHref = FixiUI.browseUrlFromContext();
+    document.getElementById('back-results').href = backHref;
+    document.getElementById('crumbs').innerHTML = FixiUI.breadcrumbs([
+      { label: FixiI18n.t('nav_home'), href: '/index.html' },
+      { label: FixiI18n.t('nav_find'), href: backHref },
+      { label: FixiI18n.t('compare') }
+    ]);
+    document.getElementById('clear-all').addEventListener('click', () => {
+      FixiUI.setCompare([]);
+      location.href = backHref;
+    });
+
+    async function render() {
+      const ids = FixiUI.compareState();
+      const wrap = document.getElementById('table-wrap');
+      if (!ids.length) {
+        wrap.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('empty'),
+          help: 'Select up to 3 providers with Compare on browse or profile.',
+          actionLabel: FixiI18n.t('back_to_results'),
+          actionHref: backHref
+        });
+        return;
+      }
+      wrap.innerHTML = FixiUI.skeletonCards(1);
+      try {
+        const list = await FixiApi.post('/discovery/compare', { providerIds: ids.map(Number) });
+        const rows = [
+          [FixiI18n.t('trust_verified'), p => p.verificationStatus === 'APPROVED' ? FixiUI.trustChip('verified') : `<span class="badge badge-pending">${FixiI18n.t('pending')}</span>`],
+          [FixiI18n.t('trust_provider'), p => FixiUI.trustChip('provider')],
+          [FixiI18n.t('trust_review'), p => (p.reviewCount||0) ? `${FixiUI.trustChip('review')} ${(p.averageRating!=null?p.averageRating.toFixed(1):'—')}★ (${p.reviewCount})` : '—'],
+          ['City', p => FixiUI.escapeHtml(p.city || '—')],
+          [FixiI18n.t('starting'), p => FixiUI.money(p.startingPrice)],
+          ['Experience', p => (p.experienceYears || '—') + ' yrs'],
+          [FixiI18n.t('available_only'), p => p.availableNow ? 'Yes' : 'No'],
+          [FixiI18n.t('phone'), p => p.phone ? `<a href="tel:${FixiUI.escapeHtml(p.phone)}">${FixiUI.escapeHtml(p.phone)}</a>` : '—'],
+          [FixiI18n.t('services'), p => FixiUI.escapeHtml((p.services||[]).map(s => s.categoryNameEn).join(', ') || '—')],
+          ['', p => `<div class="stack"><a class="btn btn-primary" href="/pages/customer/provider.html?id=${p.id}">${FixiI18n.t('view')}</a>
+            <button type="button" class="btn btn-ghost" data-rm="${p.id}">${FixiI18n.t('remove')}</button></div>`]
+        ];
+        wrap.innerHTML = `<div class="panel" style="overflow:auto"><table class="table">
+          <thead><tr><th>Attribute</th>${list.map(p => `<th>${FixiUI.escapeHtml(p.businessName)}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map(([label, fn]) => `<tr><th scope="row">${label}</th>${list.map(p => `<td>${fn(p)}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>`;
+        wrap.querySelectorAll('[data-rm]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            FixiUI.removeCompare(btn.dataset.rm);
+            render(); // stay on compare; search context untouched
+          });
+        });
+      } catch (e) {
+        wrap.innerHTML = FixiUI.emptyState({
+          title: FixiI18n.t('error_generic'),
+          help: e.message,
+          actionLabel: FixiI18n.t('back_to_results'),
+          actionHref: backHref
+        });
+      }
+    }
+    render();
+  </script>
+</body>
+</html>
